@@ -272,6 +272,34 @@ export function combinePageReadings(native,optical,{force=false}={}){
  if(extra.length)notes.push(extra.length+' analyse(s) supplémentaire(s) détectée(s) par OCR. Vérifiez ces résultats sur le document.')
  return {text:withDate(native,a)+(extra.length?'\n'+extra.map(r=>[r.name,r.value,r.unit,r.ref].join(' | ')).join('\n'):''),notes,issues}
 }
+// Two printed representations of a differential are distinct LOINC
+// observations, but only one visual row. Prefer the actual printed count
+// when both are available; a percentage without a count remains primary.
+const differentialPairs=new Map([
+ ['751-8','770-8'],['711-2','713-8'],['704-7','706-2'],
+ ['731-0','736-9'],['742-7','5905-5']
+])
+export function analysisGroups(rows){
+ const byCode=new Map()
+ rows.forEach((r,i)=>{
+  const code=match(r.name,r.unit)?.code
+  if(!code)return
+  if(!byCode.has(code))byCode.set(code,[])
+  byCode.get(code).push(i)
+ })
+ const complementary=new Set(),pairs=new Map()
+ for(const [absolute,relative] of differentialPairs){
+  const a=byCode.get(absolute)||[],b=byCode.get(relative)||[]
+  if(a.length===1&&b.length===1){pairs.set(a[0],b[0]);complementary.add(b[0])}
+ }
+ const groups=rows.flatMap((r,i)=>complementary.has(i)?[]:[{index:i,relative:pairs.get(i),category:match(r.name,r.unit)?.group||(r.suggestion&&match(r.suggestion.field==='name'?r.suggestion.value:r.name,r.suggestion.field==='unit'?r.suggestion.value:r.unit)?.group)||'Autres analyses'}])
+ return {groups,complementary}
+}
+const differentialPercentCodes=new Set(differentialPairs.values())
+export const isDifferentialPercent=r=>r.unit.trim()==='%'&&differentialPercentCodes.has(match(r.name,r.unit)?.code)
+export function healthRows(state){
+ return state.rows.filter(r=>match(r.name,r.unit)?.code&&!isDifferentialPercent(r))
+}
 const ucum={'G/L':'10*9/L','T/L':'10*12/L','/mm³':'/mm3','mL/min/1,73m²':'mL/min/{1.73_m2}',ratio:'1',pH:'[pH]',mmHg:'mm[Hg]','mm/h':'mm/h'}
 function quantity(value,unit){
  const code=ucum[unit]||unit.replace(/µ/g,'u').replace('UI','[IU]').replace('24h','(24.h)')
@@ -296,7 +324,7 @@ export function bundle(state,{health=false}={}){
  const resources=vax?(vax.shots||[vax]).map(shot=>{
    const known=matchVaccine(shot.name)
    return {resourceType:'Immunization',status:'completed',vaccineCode:{text:shot.name,...(known?.coding?{coding:[known.coding]}:{})},patient:subject,occurrenceDateTime:shot.date||date,primarySource:false,reportOrigin:{text:'Déclaration personnelle'},...(shot.lot&&{lotNumber:shot.lot}),...(shot.place&&{location:{display:shot.place}}),...(shot.provider&&{performer:[{actor:{display:shot.provider}}]}),...(shot.dose&&{protocolApplied:[{doseNumberString:shot.dose}]})}
- }):rows.filter(r=>!health||match(r.name,r.unit)?.code).map(observation)
+ }):(health?healthRows(state):rows).map(observation)
  return {resourceType:'Bundle',type:'collection',entry:[patient,...resources].map((resource,i)=>({fullUrl:'resource:'+i,resource}))}
 }
 const bytes=s=>new TextEncoder().encode(s)

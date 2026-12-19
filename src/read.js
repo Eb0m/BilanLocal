@@ -119,7 +119,8 @@ export async function readFiles(files,notify,force,vaccine=false){
      }
      const lines=text.split('\n')
      const suspects=before.skipped.filter(s=>/\d\s*%.*soit/i.test(s)).slice(0,12)
-     if(suspects.length||rereadGrid){
+     const unitSuspects=before.rows.filter(r=>r.suggestion?.field==='unit').slice(0,8)
+     if(suspects.length||unitSuspects.length||rereadGrid){
        notify('Vérification optique des pourcentages…')
        try{
          await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789.,%'})
@@ -153,6 +154,47 @@ export async function readFiles(files,notify,force,vaccine=false){
                if(added.length===1){lines[index]=replacement;issues.push({key:metricKey(added[0]),message:'Virgule relue localement : vérifiez la valeur sur l’original.'});notes.push('Une seconde lecture optique ciblée a retrouvé un pourcentage. Vérifiez la virgule sur le document.');break}
              }
            }finally{crop.width=crop.height=1}
+         }
+         // Re-read the actual result and unit together when the unit resembles
+         // a known OCR ambiguity. Do not invent a unit from the catalogue.
+         if(unitSuspects.length){
+           await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz/%µ'})
+           for(const row of unitSuspects){
+             const idx=lines.indexOf(row.original),words=locate(row.original)
+             if(idx<0||!words)continue
+             const j=words.findIndex((w,k)=>w.text===row.unit&&k>0&&words[k-1].text===row.value)
+             if(j<1)continue
+             const value=words[j-1],unit=words[j],pad=Math.max(8,Math.round(unit.h*.65))
+             const x=Math.max(0,value.x-pad,words[j-2]?words[j-2].x+words[j-2].w+2:0),y=Math.max(0,Math.min(value.y,unit.y)-pad)
+             const right=Math.min(canvas.width,unit.x+unit.w+pad,words[j+1]?words[j+1].x-2:canvas.width),bottom=Math.min(canvas.height,Math.max(value.y+value.h,unit.y+unit.h)+pad)
+             if(right<=x||bottom<=y)continue
+             const crop=document.createElement('canvas')
+             try{
+               for(const [scale,threshold] of [[2,150],[2,130],[2,170],[3,150],[3,0]]){
+                 const margin=20,w=Math.ceil((right-x)*scale),h=Math.ceil((bottom-y)*scale)
+                 crop.width=w+2*margin;crop.height=h+2*margin
+                 const ctx=crop.getContext('2d',{willReadFrequently:true})
+                 ctx.fillStyle='#fff';ctx.fillRect(0,0,crop.width,crop.height)
+                 ctx.imageSmoothingQuality='high'
+                 ctx.drawImage(canvas,x,y,right-x,bottom-y,margin,margin,w,h)
+                 if(threshold){
+                   const data=ctx.getImageData(0,0,crop.width,crop.height)
+                   for(let k=0;k<data.data.length;k+=4){
+                     const gray=(data.data[k]*.299+data.data[k+1]*.587+data.data[k+2]*.114)<threshold?0:255
+                     data.data[k]=data.data[k+1]=data.data[k+2]=gray
+                   }
+                   ctx.putImageData(data,0,0)
+                 }
+                 const reread=(await worker.recognize(crop)).data.text.replace(/\s/g,'')
+                 if(reread.toLowerCase()!==(row.value+row.suggestion.value).toLowerCase())continue
+                 const at=lines[idx].indexOf(row.value+' '+row.unit)
+                 if(at<0)continue
+                 const replacement=lines[idx].slice(0,at)+row.value+' '+row.suggestion.value+lines[idx].slice(at+row.value.length+1+row.unit.length)
+                 const checked=parse(replacement).rows.find(r=>r.value===row.value&&r.unit===row.suggestion.value&&match(r.name,r.unit)?.code)
+                 if(checked){lines[idx]=replacement;issues.push({key:metricKey(checked),message:'Unité relue optiquement : vérifiez-la sur l’original.'});break}
+               }
+             }finally{crop.width=crop.height=1}
+           }
          }
          if(rereadGrid){
            // OCR on a table grid can lose a leading digit or decimal. Compare

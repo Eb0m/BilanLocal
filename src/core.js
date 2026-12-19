@@ -2,10 +2,15 @@ import {matchVaccine,vaccineDate} from './vaccines.js'
 import {catalog} from './catalog.js'
 import {deflateSync} from 'fflate'
 export const norm=s=>s.toLowerCase().replace(/œ/g,'oe').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9%]+/g,' ').trim()
-const unitKey=u=>u.trim().replace(/μ|u(?=[gmLlUI])/g,'µ').replace(/³/g,'3').replace(/\s/g,'').replace(/litre/i,'L').replace(/l$/i,'L')
+const unitKey=u=>u.trim().replace(/μ|u(?=[gmLlUI])/g,'µ').replace(/³/g,'3').replace(/\s/g,'').replace(/litre/i,'L').replace(/l$/i,'L').replace(/^giga\/L$/i,'G/L').replace(/^tera\/L$/i,'T/L').replace(/^x10[E^]3\/µL$/i,'G/L').replace(/^x10[E^]6\/µL$/i,'T/L').replace(/^(m|µ)?IU\//i,(_,p='')=>p+'UI/')
+const normalizedCatalog=catalog.map(c=>({item:c,aliases:c.aliases.map(norm),units:c.units.map(unitKey)}))
 export function match(name,unit){
- const key=norm(name)
- return catalog.find(c=>c.aliases.some(a=>norm(a)===key)&&c.units.some(u=>unitKey(u)===unitKey(unit)))
+ const key=norm(name),u=unitKey(unit)
+ const exact=normalizedCatalog.find(c=>c.aliases.includes(key)&&c.units.includes(u))
+ if(exact)return exact.item
+ const compact=key.replace(/ /g,'')
+ const joined=normalizedCatalog.filter(c=>c.aliases.some(a=>a.replace(/ /g,'')===compact)&&c.units.includes(u))
+ return joined.length===1?joined[0].item:undefined
 }
 const numberText=String.raw`[-+−]?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?|[.,]\d+)`
 const normalizeNumber=s=>String(s??'').trim().replace(/−/g,'-').replace(/(?<=\d)[ \u00a0\u202f](?=\d{3}(?:[.,]|\D|$))/g,'')
@@ -29,10 +34,27 @@ export const metricKey=r=>{
 // A "Soit" row has two explicitly printed results for the same cell type.
 // Only the leucocyte differential catalogue permits this split, and the
 // printed reference range belongs to the concentration, not the percentage.
-const dualLine=new RegExp(String.raw`^(.+?)\s+(${numberText})\s*%\s+(?:[—–-]\s*)?(?:soit|=)\s*(${numberText})\s*(G\s*/\s*L|/\s*mm[³3])\s*(.*)$`,'i')
+const dualLine=new RegExp(String.raw`^(.+?)\s+(${numberText})\s*%\s*(?:[—–-]\s*)?(?:[a-z]{0,3}soit|=)\s*(${numberText})\s*(G\s*/\s*L|/\s*mm[³3])\s*(.*)$`,'i')
 const continuation=new RegExp(String.raw`^(${numberText})\s*(/\s*mm[³3]|G\s*/\s*L)\s*(.*)$`,'i')
-const simpleLine=new RegExp(String.raw`^(.+?)\s*:?\s+([<>≤≥]=?\s*${numberText}|${numberText})\s*([a-zA-Zµμ%/][\wµμ%.\/³²,]*)\s*(.*)$`)
+const simpleLine=new RegExp(String.raw`^(.+?)\s*:?\s+([<>≤≥]=?\s*${numberText}|${numberText})\s*(?:(?:High|Low|H|L)\s+)?([a-zA-Zµμ%/][\wµμ%.\/³²,]*)\s*(.*)$`)
 const differential=(name,unit)=>match(name,unit)?.group==='Formule leucocytaire'
+const counted=(name,unit)=>differential(name,unit)||match(name,unit)?.code==='777-3'
+const accreditation=/\s+(?:[\[(!]?a[cCiI]?[\])!]?|[©][!)]?)(?=\s+[<>≤≥+−-]?[0-9.,])/gi
+function cleanAccreditation(line){
+ return line.replace(accreditation,(marker,offset,full)=>{
+  const prefix=full.slice(0,offset)
+  return catalog.some(c=>c.aliases.some(a=>norm(a).replace(/ /g,'')===norm(prefix).replace(/ /g,'')))?'':marker
+ })
+}
+// A complete explicitly printed reference can be separated from a trailing
+// historical result; a bare number after the unit is not a reference.
+const bracketedRef=/^\s*\(\s*(?:norme\s*:\s*)?([^)]*)\)\s*(.*)$/i
+function isolateReference(raw){
+ const ref=String(raw||'').trim(),r=ref.match(bracketedRef)
+ if(r&&isReadableReference(r[1])&&(!r[2]||/^(?:[+-]?\d+(?:[.,]\d+)?\s*)?[;.]?$/.test(r[2])))return '('+r[1]+')'
+ if(r&&/^\/$/.test(r[1].trim()))return ''
+ return ref
+}
 const equivalentCount=(first,value,unit)=>{
  const x=Number(first.value.replace(',','.')),y=Number(normalizeNumber(value).replace(',','.'))
  if(!Number.isFinite(x)||!Number.isFinite(y))return false
@@ -43,36 +65,47 @@ const equivalentCount=(first,value,unit)=>{
 }
 // Recognize only the standard headings; never discard an arbitrary unknown
 // medical result. A suspicious OCR rendition of IDR is retained un-coded.
-const isHeading=s=>/^(?:intervalle[s]? de r[ée]f[ée]rence(?:\s+ant[ée]riorit[ée]s?)?|ant[ée]riorit[ée]s?|h[ée]matologie|h[ée]mogramme|formule leucocytaire|num[ée]ration formule sanguine|nfs|\(technique [^)]+\)|modification des valeurs de r[ée]f[ée]rence\b.*)$/i.test(s)
+const isHeading=s=>/^(?:nature de l['’]échantillon\s*:\s*sang|num[ée]ration plaquettaire|intervalle[s]? de r[ée]f[ée]rence(?:\s+ant[ée]riorit[ée]s?)?|ant[ée]riorit[ée]s?|h[ée]matologie|h[ée]mogramme|formule leucocytaire|num[ée]ration formule sanguine|nfs|\(technique [^)]+\)|modification des valeurs de r[ée]f[ée]rence\b.*)$/i.test(s)
 export function parse(text){
  const rows=[],skipped=[]
  let date='',conflict=false
  for(const page of String(text).split('\f')){
   let previous=null
+  const englishTable=/test\s+name\s+result\s+reference\s+range|test values\s+lab\s*:/i.test(page)
+  // A table with several date headers and blank cells cannot be flattened
+  // safely: results might belong to earlier draws. Do not select one.
+  if(page.split(/\r?\n/).some(l=>(l.match(/\b\d{1,2}[/.–-]\d{1,2}[/.–-]\d{2,4}\b/g)||[]).length>=3&&/unit[ée]s?|v\.?\s*r\.?/i.test(l))){conflict=true;skipped.push(page);continue}
+  // A pleural-fluid or other explicitly non-blood cytology is not a blood CBC.
+  if(/liquide\s+(?:pleural|de ponction|c[ée]phalo[- ]rachidien)|origine de la ponction/i.test(page)&&/cytologie|microbiologie/i.test(page)){skipped.push(page);continue}
   for(const raw of page.split(/\r?\n/)){
    let s=raw.replace(/[*_]/g,'').replace(/[\u00a0\u202f]/g,' ').trim()
+   s=cleanAccreditation(s).replace(/\s*:\s*(?=[<>≤≥+−-]?[0-9.,])/,' ').replace(/;\s*(?:©)?\s*$/,'')
+   if(/^\d{1,2}[-–/.]\d{1,2}[-–/.]\d{4}$/.test(s))continue // unlabeled historical date: never use as the draw date
    if(!s||/^[| :\-]+$/.test(s)||/^\|?\s*(analyse|paramètre|examen)\s*[|;\t]/i.test(s))continue
    const prior=previous;previous=null
    if(isHeading(s))continue
-   const dates=[...s.matchAll(/(?:pr[ée]l[èe]v(?:[ée]|ement)|date du bilan)(?: le)?\s*:?\s*(\d{4}-\d\d-\d\d|\d{1,2}[/.]\d{1,2}[/.]\d{4})/gi)]
-   if(dates.length){for(const d of dates){const valid=vaccineDate(d[1]);if(!valid){skipped.push(raw);continue}if(date&&date!==valid)conflict=true;date=valid}continue}
+   if(/^à confirmer \(lectures /i.test(s)){skipped.push(raw);continue}
+   const dates=[...s.matchAll(/(?:pr[ée]l[èe]v(?:[ée]s?|ement)|date du bilan)(?: le)?\s*:?\s*(\d{4}-\d\d-\d\d|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})/gi)]
+   if(dates.length){for(const d of dates){const valid=vaccineDate(d[1].replace(/^(\d{1,2})-(\d{1,2})-(\d{4})$/,'$1/$2/$3'));if(!valid){skipped.push(raw);continue}if(date&&date!==valid)conflict=true;date=valid}continue}
    if(/^(?:date de naissance|sexe|nom|patient)\s*:/i.test(s))continue
    const dual=s.match(dualLine)
    if(dual){
     const [,name,percent,value,rawUnit,ref]=dual,unit=rawUnit.replace(/\s/g,'')
     if(differential(name,'%')&&differential(name,unit)){
      const percentage={name,value:normalizeNumber(percent),unit:'%',ref:'',original:raw}
-     const absolute={name,value:normalizeNumber(value),unit:match(name,unit).units.find(u=>unitKey(u)===unitKey(unit)),ref,original:raw}
-     rows.push(percentage,absolute);previous=absolute;continue
+     const absolute={name,value:normalizeNumber(value),unit:match(name,unit).units.find(u=>unitKey(u)===unitKey(unit)),ref:isolateReference(ref),original:raw}
+     if(Number(percentage.value.replace(',','.'))>=0&&Number(percentage.value.replace(',','.'))<=100)rows.push(percentage)
+     else{skipped.push(raw);absolute.reviewWarnings=['Pourcentage non reconnu : vérifiez la ligne originale.']}
+     rows.push(absolute);previous=absolute;continue
     }
     skipped.push(raw);continue
    }
    const repeat=s.match(continuation)
    if(repeat){
-    if(prior&&differential(prior.name,prior.unit)&&equivalentCount(prior,repeat[1],repeat[2].replace(/\s/g,''))){
+    if(prior&&counted(prior.name,prior.unit)&&equivalentCount(prior,repeat[1],repeat[2].replace(/\s/g,''))){
      // It is the same explicitly printed count in an alternate unit, not
      // a new observation. The original chosen value remains untouched.
-     const r1=reference(prior),r2=reference({value:normalizeNumber(repeat[1]),ref:repeat[3]})
+     const r1=reference(prior),r2=reference({value:normalizeNumber(repeat[1]),ref:isolateReference(repeat[3])})
      if(r1.low!=null&&r2.low!=null){
       const f=u=>unitKey(u)==='G/L'?1000:1
       if(Math.abs(r1.low*f(prior.unit)-r2.low*f(repeat[2]))>1e-6||Math.abs(r1.high*f(prior.unit)-r2.high*f(repeat[2]))>1e-6){
@@ -82,15 +115,30 @@ export function parse(text){
      }
      continue
     }
-    if(prior&&differential(prior.name,prior.unit))prior.reviewWarnings=[...new Set([...(prior.reviewWarnings||[]),'Autre concentration sur la ligne suivante : vérifiez les deux unités et valeurs.'])]
+    if(prior&&counted(prior.name,prior.unit))prior.reviewWarnings=[...new Set([...(prior.reviewWarnings||[]),'Autre concentration sur la ligne suivante : vérifiez les deux unités et valeurs.'])]
     skipped.push(raw);continue
    }
    let name,value,unit,ref,potentialIDR=false,potentialVGMUnit=false
+   // Exact, dimensionless INR with an explicitly printed result.
+   const inr=s.match(/^INR\s+([0-9]+(?:[.,][0-9]+)?)\s*(?:\(\s*Norme\s*:\s*([^)]*)\))?\s*;?$/i)
+   if(inr){rows.push({name:'INR',value:inr[1],unit:'ratio',ref:inr[2]&&isReadableReference(inr[2])?inr[2]:'',original:raw});continue}
+   // In this specific column order, units printed after a reference belong
+   // to the result only when the actual result is explicitly present.
+   if(englishTable){
+    const t=s.match(/^(.+?)\s+([<>≤≥]?\s*\d+(?:[.,]\d+)?)(?:\s+[HL])?\s+([<>]=?\s*\d+(?:[.,]\d+)?|[<>]\s+OR\s+=\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*[-–—]\s*\d+(?:[.,]\d+)?)\s+(mg\/dL|%)(?:\s+.*)?$/i)
+    const ratio=s.match(/^Cholesterol\s*\/\s*HDL Ratio\s+(\d+(?:[.,]\d+)?)\s+([<>]\s+OR\s+=\s*\d+(?:[.,]\d+)?)\s*\(calc\)$/i)
+    if(ratio){rows.push({name:'Rapport cholestérol total/HDL',value:ratio[1],unit:'ratio',ref:ratio[2].replace(/([<>])\s+OR\s+=/i,'$1='),original:raw});continue}
+    if(t&&match(t[1],t[4])){rows.push({name:t[1],value:t[2],unit:match(t[1],t[4]).units.find(u=>unitKey(u)===unitKey(t[4])),ref:t[3].replace(/([<>])\s+OR\s+=/i,'$1='),original:raw});continue}
+    // Avoid treating a threshold in the third column as a measurement.
+    const empty=s.match(/^(.+?)\s+[<>]=?\s*\d+(?:[.,]\d+)?\s*(mg\/dL|%)(?:\s+.*)?$/i)
+    if(empty&&match(empty[1],empty[2])){skipped.push(raw);continue}
+   }
    if(/[|;\t]/.test(s)){
     const columns=s.replace(/^\||\|$/g,'').split(/\s*[|;\t]\s*/).map(v=>v.trim())
     if(columns.length>4&&columns.slice(4).some(Boolean)){skipped.push(raw);continue}
     ;[name,value,unit,ref]=columns
     if(!unit&&qualitative.test(value))unit='—'
+    if(unit&&/^(?:r[ée]sultat|haut|bas|normal|positif|n[ée]gatif|interpr[ée]tation)\b/i.test(unit)){skipped.push(raw);continue}
    }else{
     let hit=s.replace(/\.{2,}/g,' ').match(simpleLine)
     if(!hit){
@@ -105,14 +153,33 @@ export function parse(text){
    if(!name||!value||!isValid(value)||!unit||name.length>120||unit.length>36){skipped.push(raw);continue}
    const item=match(name,unit)
    if(item)unit=item.units.find(u=>unitKey(u)===unitKey(unit))
-   const row={name,value,unit,ref:ref||'',original:raw}
+   const row={name,value,unit,ref:isolateReference(ref),original:raw}
+   if(unit==='%'&&differential(name,unit)&&Number(value.replace(',','.'))>100){skipped.push(raw);continue}
    if(unit==='%'&&differential(name,unit)&&/\bsoit\b|G\s*\/\s*L|\/\s*mm[³3]/i.test(row.ref)){
     row.ref='';row.reviewWarnings=['Seconde valeur non reconnue : vérifiez la concentration sur le document.'];skipped.push(raw)
    }
    if(potentialIDR&&!item)row.suggestion={field:'name',from:name,value:'IDR',message:'Libellé incertain : vérifiez s’il s’agit de l’IDR sur le document.'}
    if(potentialVGMUnit&&!item)row.suggestion={field:'unit',from:unit,value:'fL',message:'Unité OCR incertaine : vérifiez le fL sur le document.'}
    rows.push(row)
-   if(item?.group==='Formule leucocytaire'&&unit!=='%')previous=row
+   if(counted(name,unit)&&unit!=='%')previous=row
+  }
+ }
+ // Check paired percentage and concentration against the printed total.
+ // Never infer a replacement measurement from arithmetic; omit a suspect
+ // percentage and retain the original line for manual verification.
+ const totals=rows.filter(r=>match(r.name,r.unit)?.code==='6690-2'&&r.unit==='G/L')
+ if(totals.length===1){
+  const total=Number(totals[0].value.replace(',','.'))
+  if(total>0)for(let i=rows.length-1;i>=0;i--){
+   const r=rows[i]
+   if(!differential(r.name,r.unit)||r.unit!=='%')continue
+   const other=rows.filter(x=>norm(x.name)===norm(r.name)&&x.unit==='G/L')
+   if(other.length!==1)continue
+   const p=Number(r.value.replace(',','.')),count=Number(other[0].value.replace(',','.'))
+   if(Number.isFinite(p)&&Number.isFinite(count)&&Math.abs(p-count/total*100)>Math.max(3,0.12*p)){
+    skipped.push(r.original);rows.splice(i,1)
+    other[0].reviewWarnings=[...(other[0].reviewWarnings||[]),'Pourcentage et concentration discordants : vérifiez le document.']
+   }
   }
  }
  return {rows,skipped,date,conflict}

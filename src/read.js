@@ -1,11 +1,39 @@
 import {createWorker} from 'tesseract.js'
 import {gunzipSync} from 'fflate'
-import {needsOpticalRead,combinePageReadings} from './core.js'
+import {needsOpticalRead,combinePageReadings,parse,metricKey,match,reference} from './core.js'
 import {needsVaccineOptical,combineVaccineReadings} from './vaccines.js'
 const data=/*BINARY*/{}
 const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0))
 const jsURL=name=>URL.createObjectURL(new Blob([gunzipSync(bytes(data[name]))],{type:'text/javascript'}))
 let pdfModule
+
+// For images with table borders, make a second, temporary raster with only
+// long horizontal/vertical grid strokes removed. Never alter the original.
+function withoutGrid(canvas){
+ const {width:w,height:h}=canvas
+ const data=canvas.getContext('2d').getImageData(0,0,w,h),a=data.data,mask=new Uint8Array(w*h)
+ const dark=i=>a[i*4]+a[i*4+1]+a[i*4+2]<615
+ let horizontal=0,vertical=0
+ for(let y=0;y<h;y++){
+  let start=-1
+  for(let x=0;x<=w;x++){
+   if(x<w&&dark(y*w+x)){if(start<0)start=x}
+   else if(start>=0){if(x-start>Math.max(100,w*.09)){horizontal++;for(let j=start;j<x;j++)mask[y*w+j]=1}start=-1}
+  }
+ }
+ for(let x=0;x<w;x++){
+  let start=-1
+  for(let y=0;y<=h;y++){
+   if(y<h&&dark(y*w+x)){if(start<0)start=y}
+   else if(start>=0){if(y-start>Math.max(65,h*.045)){vertical++;for(let j=start;j<y;j++)mask[j*w+x]=1}start=-1}
+  }
+ }
+ if(horizontal<2||vertical<2)return null
+ for(let i=0;i<mask.length;i++)if(mask[i])a[i*4]=a[i*4+1]=a[i*4+2]=255
+ const copy=document.createElement('canvas');copy.width=w;copy.height=h
+ copy.getContext('2d').putImageData(data,0,0)
+ return copy
+}
 function lines(items){
  const groups=[]
  for(const item of items.filter(x=>x.str?.trim()).sort((a,b)=>b.transform[5]-a.transform[5])){
@@ -30,8 +58,131 @@ export async function readFiles(files,notify,force,vaccine=false){
      worker=await createWorker([{code:'fra',data:bytes(data.fra)}],1,{workerPath,workerBlobURL:false,cacheMethod:'none',errorHandler:()=>{},logger:m=>{if(m.status==='recognizing text')notify('Reconnaissance du texte · '+Math.round(m.progress*100)+' %')}})
      await worker.setParameters({tessedit_pageseg_mode:'6'})
    }
-   const result=await worker.recognize(canvas)
-   return {text:result.data.text,confidence:Number.isFinite(result.data.confidence)?result.data.confidence:null}
+   let result=await worker.recognize(canvas,{}, {text:true,tsv:!vaccine})
+   let text=result.data.text
+   const notes=[],issues=[]
+   let rereadGrid=false
+   if(!vaccine){
+     const first=parse(text)
+     if(!first.conflict&&first.rows.filter(r=>match(r.name,r.unit)?.code).length<3&&!/liquide\s+(?:pleural|de ponction)|origine de la ponction/i.test(text)){
+       const grid=withoutGrid(canvas)
+       if(grid){
+         try{
+           notify('Deuxième lecture locale des tableaux…')
+           const second=await worker.recognize(grid,{}, {text:true,tsv:true})
+           const proposed=parse(second.data.text)
+           if(!proposed.conflict&&proposed.rows.filter(r=>match(r.name,r.unit)?.code).length>first.rows.filter(r=>match(r.name,r.unit)?.code).length){
+             // The primary reading is never replaced when it already holds
+             // results. Add only unambiguous named rows from the second read.
+             if(!first.rows.length){result=second;text=second.data.text}
+             else{const merged=combinePageReadings(text,second.data.text);text=merged.text;issues.push(...(merged.issues||[]));notes.push(...merged.notes)}
+             rereadGrid=true;notes.push('Deuxième lecture optique des tableaux utilisée : vérifiez les lignes récupérées sur l’original.')
+           }
+         }finally{grid.width=grid.height=1}
+       }
+     }
+   }
+   if(!vaccine&&result.data.tsv){
+     // If the first optical read loses a decimal in a paired differential,
+     // re-read the actual printed percentage in isolation, using word boxes.
+     // Arithmetic only detects a suspect read; it never creates a value.
+     const before=parse(text)
+     const lineGroups=new Map()
+     for(const line of result.data.tsv.split('\n').slice(1)){
+       const p=line.split('\t')
+       if(p[0]!=='5'||!p[11]?.trim())continue
+       const key=p.slice(1,5).join(':')
+       if(!lineGroups.has(key))lineGroups.set(key,[])
+       lineGroups.get(key).push({x:+p[6],y:+p[7],w:+p[8],h:+p[9],text:p.slice(11).join('\t').trim()})
+     }
+     const compact=s=>s.replace(/\s/g,'')
+     const lines=text.split('\n')
+     const suspects=before.skipped.filter(s=>/\d\s*%.*soit/i.test(s)).slice(0,12)
+     if(suspects.length||rereadGrid){
+       notify('Vérification optique des pourcentages…')
+       try{
+         await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789.,%'})
+         for(const line of suspects){
+           const index=lines.indexOf(line)
+           if(index<0)continue
+           const words=[...lineGroups.values()].find(words=>compact(words.map(w=>w.text).join(' '))===compact(line))
+           if(!words)continue
+           const percent=words.findIndex(w=>w.text.includes('%'))
+           if(percent<0)continue
+           const numeric=words[percent].text==='%'?percent-1:percent
+           if(numeric<0||!/^\d+[.,]?\d*%?$/.test(words[numeric].text))continue
+           const selected=words.slice(numeric,percent+1)
+           const x=Math.max(0,Math.min(...selected.map(w=>w.x))-8),y=Math.max(0,Math.min(...selected.map(w=>w.y))-8)
+           const right=Math.min(canvas.width,Math.max(...selected.map(w=>w.x+w.w))+8),bottom=Math.min(canvas.height,Math.max(...selected.map(w=>w.y+w.h))+8)
+           const crop=document.createElement('canvas'),scale=Math.min(4,Math.max(1.5,110/(bottom-y)))
+           crop.width=Math.ceil((right-x)*scale);crop.height=Math.ceil((bottom-y)*scale)
+           try{
+             crop.getContext('2d').drawImage(canvas,x,y,right-x,bottom-y,0,0,crop.width,crop.height)
+             const reread=(await worker.recognize(crop)).data.text.replace(/\s/g,'')
+             if(!/^\d{1,3}(?:[.,]\d+)?%$/.test(reread))continue
+             const actual=reread.slice(0,-1)
+             const replacement=line.replace(/(\d+(?:[.,]\d+)?)\s*%(?=\s*[^%]*soit)/i,actual+' %')
+             if(replacement===line)continue
+             const candidate=[...lines];candidate[index]=replacement
+             const prior=parse(lines.join('\n')),next=parse(candidate.join('\n'))
+             const added=next.rows.filter(r=>r.original===replacement&&r.unit==='%'&&!prior.rows.some(x=>metricKey(x)===metricKey(r)))
+             if(added.length===1){lines[index]=replacement;issues.push({key:metricKey(added[0]),message:'Virgule relue localement : vérifiez la valeur sur l’original.'});notes.push('Une seconde lecture optique ciblée a retrouvé un pourcentage. Vérifiez la virgule sur le document.')}
+           }finally{crop.width=crop.height=1}
+         }
+         if(rereadGrid){
+           // OCR on a table grid can lose a leading digit or decimal. Compare
+           // each explicit numeric cell with an isolated re-read. In case of
+           // disagreement keep it for manual review rather than silently
+           // promoting either transcription as a confirmed measurement.
+           await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789.,<>-+'})
+           for(const row of parse(lines.join('\n')).rows.slice(0,40)){
+             if(!/^\d+(?:[.,]\d+)?$/.test(row.value)||!match(row.name,row.unit)?.code)continue
+             const words=[...lineGroups.values()].find(words=>compact(words.map(w=>w.text).join(' '))===compact(row.original))
+             if(!words)continue
+             const j=words.findIndex(w=>w.text===row.value)
+             if(j<1)continue
+             const word=words[j],prev=words[j-1],next=words[j+1]
+             const pad=Math.max(8,word.h*1.4)
+             const x=Math.max(0,word.x-pad,prev.x+prev.w+4),y=Math.max(0,word.y-6)
+             const right=Math.min(canvas.width,word.x+word.w+pad,next?next.x-4:canvas.width),bottom=Math.min(canvas.height,word.y+word.h+6)
+             if(right<=x||bottom<=y)continue
+             const crop=document.createElement('canvas'),scale=Math.min(4,Math.max(1.5,110/(bottom-y)))
+             crop.width=Math.ceil((right-x)*scale);crop.height=Math.ceil((bottom-y)*scale)
+             try{
+               crop.getContext('2d').drawImage(canvas,x,y,right-x,bottom-y,0,0,crop.width,crop.height)
+               const v=(await worker.recognize(crop)).data.text.replace(/\s/g,'')
+               if(/^\d+(?:[.,]\d+)?$/.test(v)&&Number(v.replace(',','.'))!==Number(row.value.replace(',','.'))){
+                 const i=lines.indexOf(row.original)
+                 // A row that disagrees is withheld; original text remains
+                 // in the repair area, not as an exportable observation.
+                 if(i>=0)lines[i]='À confirmer (lectures '+row.value+' / '+v+') : '+lines[i]
+                 notes.push('Lecture numérique divergente pour '+row.name+' : saisissez la valeur exacte depuis l’original.')
+               }
+             }finally{crop.width=crop.height=1}
+           }
+         }
+       }finally{await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''})}
+       text=lines.join('\n')
+     }
+   }
+   if(!vaccine){
+     // A number far outside its explicitly printed bounds can be genuine,
+     // or an OCR digit/decimal error. Do not infer the right value or hide a
+     // genuine abnormal result; send the line to manual verification.
+     const r=parse(text),suspicious=r.rows.filter(row=>{
+       const {low,high}=reference(row),n=Number(row.value.replace(',','.'))
+       return Number.isFinite(n)&&n>=0&&((low>0&&n<low/10)||(high>0&&n>high*10))
+     })
+     if(suspicious.length){
+       const lines=text.split('\n')
+       for(const row of suspicious){
+         const i=lines.indexOf(row.original)
+         if(i>=0){lines[i]='À confirmer (lectures OCR) : '+lines[i];notes.push('Valeur optique très éloignée de la référence imprimée pour '+row.name+' : vérifiez et saisissez le résultat exact.')}
+       }
+       text=lines.join('\n')
+     }
+   }
+   return {text,notes,issues,confidence:Number.isFinite(result.data.confidence)?result.data.confidence:null}
  }
  try{
    for(const [fileIndex,file] of files.entries()){
@@ -71,7 +222,7 @@ export async function readFiles(files,notify,force,vaccine=false){
              confidence=recognized.confidence;method='mixte'
              const combined=combine(text,recognized.text,{force})
              text=combined.text
-             pageNotes.push(...combined.notes);issues.push(...(combined.issues||[]))
+             pageNotes.push(...combined.notes,...(recognized.notes||[]));issues.push(...(combined.issues||[]),...(recognized.issues||[]))
            }catch(e){
              if(!text.trim())throw e
              pageNotes.push('La lecture optique a échoué. Le texte du PDF a été conservé.')
@@ -94,11 +245,11 @@ export async function readFiles(files,notify,force,vaccine=false){
          const ctx=c.getContext('2d')
          ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height)
          try{
-          const recognized=await scan(c),pageNotes=[]
+          const recognized=await scan(c),pageNotes=[...(recognized.notes||[])]
           if(recognized.confidence!==null&&recognized.confidence<85)pageNotes.push('Reconnaissance optique incertaine sur cette photo : vérifiez particulièrement les caractères et les chiffres.')
           if(!vaccine&&/ant[ée]riorit[ée]|r[ée]sultats? ant[ée]rieurs?|historique des r[ée]sultats/i.test(recognized.text))pageNotes.push('Des résultats antérieurs sont mentionnés : vérifiez la colonne du prélèvement actuel.')
           notes.push(...pageNotes.map(note=>'Document '+(fileIndex+1)+' · '+note))
-          pages.push({file,page:1,total:1,text:recognized.text,method:'ocr',confidence:recognized.confidence,notes:pageNotes})
+          pages.push({file,page:1,total:1,text:recognized.text,method:'ocr',confidence:recognized.confidence,notes:pageNotes,issues:recognized.issues||[]})
           results.push(recognized.text)
          }finally{c.width=c.height=1}
        }finally{URL.revokeObjectURL(url)}

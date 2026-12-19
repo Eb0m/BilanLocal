@@ -2,29 +2,29 @@
 const source = `
 #Hémogramme
 Hématies|789-8|T/L|globules rouges,erythrocytes,rbc
-Hémoglobine|718-7|g/dL g/L|hb,hgb
-Hématocrite|4544-3|%|hct
+Hémoglobine|718-7|g/dL g/L|hb,hgb,hemoglobin
+Hématocrite|4544-3|%|hct,hematocrit
 VGM|787-2|fL|volume globulaire moyen,mcv,v g m
 TCMH|785-6|pg|teneur corpusculaire moyenne en hemoglobine,mch,t c m h
 CCMH|786-4|g/dL g/L|mchc,c c m h
-IDR|788-0|%|rdw,indice de distribution des globules rouges,i d r
+IDR|788-0|%|rdw,indice de distribution des globules rouges,i d r,idr cv,rdw cv
 Leucocytes|6690-2|G/L /mm³|globules blancs,wbc
-Plaquettes|777-3|G/L /mm³|thrombocytes,plt
+Plaquettes|777-3|G/L /mm³|thrombocytes,plt,platelets,platelet count
 Volume plaquettaire moyen|32623-1|fL|vpm,mpv,v p m
 Plaquettocrite||%
 Réticulocytes|14196-0|G/L
 Réticulocytes en %|17849-1|%|reticulocytes
 Érythroblastes||G/L
 #Formule leucocytaire
-Neutrophiles|751-8|G/L /mm³|polynucleaires neutrophiles,pnn
-Neutrophiles en %|770-8|%|neutrophiles,polynucleaires neutrophiles,pnn
-Éosinophiles|711-2|G/L /mm³|polynucleaires eosinophiles,pne
-Éosinophiles en %|713-8|%|eosinophiles,polynucleaires eosinophiles,pne
-Basophiles|704-7|G/L /mm³|polynucleaires basophiles,pnb
-Basophiles en %|706-2|%|basophiles,polynucleaires basophiles,pnb
-Lymphocytes|731-0|G/L /mm³
-Lymphocytes en %|736-9|%|lymphocytes
-Monocytes|742-7|G/L /mm³
+Neutrophiles|751-8|G/L /mm³|polynucleaires neutrophiles,pnn,neutrophils,neutrophils absolute
+Neutrophiles en %|770-8|%|neutrophiles,polynucleaires neutrophiles,pnn,neutrophils
+Éosinophiles|711-2|G/L /mm³|polynucleaires eosinophiles,pne,eosinophils,eos,eos absolute
+Éosinophiles en %|713-8|%|eosinophiles,polynucleaires eosinophiles,pne,eosinophils,eos
+Basophiles|704-7|G/L /mm³|polynucleaires basophiles,pnb,basophils,basos,baso absolute
+Basophiles en %|706-2|%|basophiles,polynucleaires basophiles,pnb,basophils,basos
+Lymphocytes|731-0|G/L /mm³|lymphs,lymphs absolute
+Lymphocytes en %|736-9|%|lymphocytes,lymphs
+Monocytes|742-7|G/L /mm³|monocytes absolute
 Monocytes en %|5905-5|%|monocytes
 Granulocytes immatures||G/L
 Granulocytes immatures en %||%|granulocytes immatures
@@ -36,7 +36,7 @@ Glycémie à jeun|1558-6|g/L mg/dL mg/L|glucose a jeun,glycemie a jeun plasma
 Glycémie à jeun (molaire)|14771-0|mmol/L|glycemie a jeun,glucose a jeun
 Glycémie|2345-7|g/L mg/dL mg/L|glucose,glucose sanguin
 Glycémie (molaire)|14749-6|mmol/L|glycemie,glucose
-HbA1c|4548-4|%|hemoglobine glyquee,hemoglobine glyquee hba1c
+HbA1c|4548-4|%|hemoglobine glyquee,hemoglobine glyquee hba1c,hemoglobin a1c
 HbA1c IFCC|59261-8|mmol/mol|hba1c
 Insuline|20448-7|µUI/mL mUI/L|insulinemie
 Peptide C||ng/mL nmol/L
@@ -50,14 +50,14 @@ Insuline à 30 min||µUI/mL
 Insuline à 60 min||µUI/mL
 Insuline à 120 min||µUI/mL
 #Bilan lipidique
-Cholestérol total|2093-3|g/L mg/dL mg/L|cholesterol
+Cholestérol total|2093-3|g/L mg/dL mg/L|cholesterol,total cholesterol
 Cholestérol total (molaire)|14647-2|mmol/L|cholesterol total,cholesterol
 Cholestérol HDL|2085-9|g/L mg/dL mg/L|hdl,hdl cholesterol,hdl c
 Cholestérol HDL (molaire)|14646-4|mmol/L|hdl,hdl cholesterol,cholesterol hdl,hdl c
 Cholestérol LDL|2089-1|g/L mg/dL mg/L|ldl,ldl cholesterol,ldl c
 Cholestérol LDL (molaire)|22748-8|mmol/L|ldl,ldl cholesterol,cholesterol ldl,ldl c
-Cholestérol LDL calculé|13457-7|g/L mg/dL|ldl calcule
-Cholestérol non-HDL|43396-1|g/L mg/dL|non hdl
+Cholestérol LDL calculé|13457-7|g/L mg/dL|ldl calcule,ldl cholesterol calculated
+Cholestérol non-HDL|43396-1|g/L mg/dL|non hdl,non hdl cholesterol
 Cholestérol VLDL||g/L mg/dL
 Triglycérides|2571-8|g/L mg/dL mg/L
 Triglycérides (molaires)|14927-8|mmol/L|triglycerides
@@ -70,8 +70,8 @@ Lipoprotéine (a) molaire||nmol/L|lp a
 Oméga 3||%
 Oméga 6||%
 #Fonction rénale
-Créatinine|2160-0|mg/L mg/dL|creatininemie
-Créatinine (molaire)|14682-9|µmol/L|creatinine,creatininemie
+Créatinine|2160-0|mg/L mg/dL|creatininemie,creatinine serum
+Créatinine (molaire)|14682-9|µmol/L|creatinine,creatininemie,creatinine serum
 DFG CKD-EPI|62238-1|mL/min/1,73m²|dfg estime par ckd epi,ckd epi
 DFG MDRD||mL/min/1,73m²
 Clairance de la créatinine||mL/min
@@ -124,7 +124,7 @@ Excès de base||mmol/L
 Carboxyhémoglobine||%
 Méthémoglobine||%
 #Bilan martial
-Ferritine|2276-4|µg/L ng/mL|ferritinemie
+Ferritine|2276-4|µg/L ng/mL|ferritinemie,ferritin
 Fer sérique|2498-4|µg/dL mg/L µg/L|fer,sideremie
 Fer sérique (molaire)|14798-3|µmol/L|fer,fer serique
 Transferrine|3034-6|g/L mg/dL
@@ -133,7 +133,7 @@ Capacité totale de fixation du fer||µmol/L mg/L
 Récepteur soluble de la transferrine||mg/L
 Haptoglobine|4542-7|g/L mg/dL
 #Vitamines
-Vitamine D (25-OH)|62292-8|ng/mL µg/L|vitamine d,25 oh vitamine d,vitamine d totale
+Vitamine D (25-OH)|62292-8|ng/mL µg/L|vitamine d,25 oh vitamine d,vitamine d totale,25 oh vitamin d total,vitamin d 25 hydroxy
 Vitamine D (molaire)||nmol/L|vitamine d,25 oh vitamine d
 Vitamine B12|2132-9|pg/mL ng/L|cobalamine
 Vitamine B12 (molaire)|14685-2|pmol/L|vitamine b12
@@ -146,11 +146,11 @@ Vitamine C||mg/L µmol/L
 Vitamine E||mg/L µmol/L
 Vitamine K1||ng/mL
 #Thyroïde
-TSH|3016-3|mUI/L µUI/mL|tsh ultrasensible,tsh us,thyreostimuline
-T3 libre|3051-0|pg/mL ng/L|ft3,t3l
-T3 libre (molaire)|14928-6|pmol/L|t3 libre,ft3,t3l
-T4 libre|3024-7|ng/dL ng/L pg/mL|ft4,t4l
-T4 libre (molaire)|14920-3|pmol/L|t4 libre,ft4,t4l
+TSH|3016-3|mUI/L µUI/mL|tsh ultrasensible,tsh us,thyreostimuline,thyroid stimulating hormone tsh
+T3 libre|3051-0|pg/mL ng/L|ft3,t3l,free triiodothyronine ft3
+T3 libre (molaire)|14928-6|pmol/L|t3 libre,ft3,t3l,free triiodothyronine ft3
+T4 libre|3024-7|ng/dL ng/L pg/mL|ft4,t4l,free thyroxine ft4
+T4 libre (molaire)|14920-3|pmol/L|t4 libre,ft4,t4l,free thyroxine ft4
 T3 totale||nmol/L ng/mL
 T4 totale||nmol/L µg/dL
 Anti-TPO||UI/mL

@@ -10,7 +10,7 @@ Sur un ordinateur, le fichier autonome `BilanLocal.html` peut aussi être ouvert
 
 ## Fonctions
 
-- PDF avec texte sélectionnable, scan ou image, lecture optique française Tesseract intégrée, sélection de plusieurs pages du même prélèvement.
+- Scan automatique par IA OCR locale (Tesseract LSTM français embarqué), texte PDF natif avec bascule automatique vers l’OCR si aucune ligne reconnue, caméra du téléphone et sélection de plusieurs pages du même prélèvement. Aucun modèle distant, compte ni installation.
 - Saisie manuelle, catalogue de 263 entrées dont des variantes d’unités, 20 catégories et 116 correspondances LOINC. Les noms courts sont propres à ce projet.
 - Collage de tableaux Markdown, de texte tabulé et de colonnes séparées par des points-virgules. Exemple ci-dessous.
 
@@ -23,11 +23,13 @@ CRP ; <1 ; mg/L ; <5
 
 - Correction des lignes écartées, contrôle des bornes fournies, absence de conversion automatique, confirmation avant export.
 - Déclaration personnelle de vaccination avec nom du produit, date, lieu et numéro de lot facultatifs. Aucun code produit déduit.
-- Export de données FHIR R4 JSON et carte expérimentale au format `.smart-health-card`.
+- Ajout direct à Apple Santé sur iPhone via le lien universel SMART Health Cards, partage ou enregistrement de secours, export FHIR R4 JSON complet.
 
 ## Limites importantes
 
-Le fichier de carte est signé avec une clé temporaire ES256 créée par Web Crypto. Le navigateur en vérifie la signature avant export. L’adresse réservée `https://bilanlocal.invalid` indique un émetteur sans infrastructure de vérification. La clé publique n’est pas publiée. Ce prototype ne satisfait donc pas les conditions de vérification d’un émetteur SMART Health Cards. L’acceptation par Apple Santé n’est ni garantie ni testée sur iPhone. Aucun accès direct à HealthKit. Ni justificatif, ni preuve de vaccination, ni avis médical.
+La carte est signée avec une clé temporaire ES256 créée par Web Crypto sur l’appareil, avec vérification cryptographique locale. L’émetteur personnel est `https://eb0m.github.io/BilanLocal/offline` ; il n’existe volontairement pas de JWKS publié à cette adresse. La carte ne prétend pas être émise par un établissement médical. Le nom, le prénom et la date de naissance sont nécessaires au parcours d’ajout à Santé ; le JSON reste disponible sans identité. Les résultats dépourvus de code LOINC sont listés explicitement et exclus de la carte Santé, mais conservés dans le JSON complet.
+
+Sur iPhone, le bouton **Ajouter à Apple Santé** transmet la carte via le lien universel documenté par Apple (`https://redirect.health.apple.com/SMARTHealthCard/#…`, encodage QR numérique). Les données se trouvent dans le fragment après #, pas dans la requête HTTP adressée au serveur de redirection. Santé doit confirmer l’ajout ; Safari ne peut pas écrire dans HealthKit. Apple documente ce lien pour les vaccinations ; son utilisation pour les bilans reste expérimentale et ce projet n’a pas été validé sur un iPhone réel. Santé peut refuser l’import. La vérification de l’émetteur relève d’iOS et peut nécessiter le réseau. Les cartes sont non certifiées : ni justificatif, ni preuve de vaccination, ni avis médical. Le téléchargement est une solution de secours.
 
 Utiliser un seul bilan par import. Vérifier les dates, les colonnes d’antériorité, les unités, les décimales, les homonymes, les codes et les doublons avec le document original. Certaines présentations, polices, PDF verrouillés et images de faible qualité peuvent échouer. Les associations LOINC ne sont pas validées cliniquement. Les entrées non codées peuvent être ignorées lors de l’import. Les valeurs d’exemple sont fictives.
 
@@ -48,13 +50,14 @@ npm run build
 python3 -m http.server 8080 --bind 127.0.0.1 --directory docs
 ```
 
-Ouvrir http://127.0.0.1:8080/. Le site statique est généré dans `docs/`. Le fichier autonome est généré à la racine. Le service worker met à jour son cache lorsque le contenu généré change. Fermer puis rouvrir l’onglet après une mise à jour.
+Ouvrir http://127.0.0.1:8080/. Le site statique est généré dans `docs/`. Le fichier autonome est généré à la racine. Le service worker met à jour son cache lorsque le contenu généré change. Fermer puis rouvrir l’onglet après une mise à jour. Si l’ancienne version reste affichée, recharger une seconde fois après la mise à jour du service worker.
 
 Pour GitHub Pages, publier la branche `main` et sélectionner le dossier `/docs` dans **Settings → Pages → Deploy from a branch**. Reconstruire et valider les fichiers de ce dossier après chaque changement du code source. Le site peut aussi être servi tel quel sur un hôte HTTPS statique.
 
 ## Sources et crédits
 
 - [LOINC](https://loinc.org/license/) © Regenstrief Institute, Inc. LOINC® est une marque déposée de Regenstrief Institute, Inc. Vérification des libellés de codes via [NLM Clinical Tables](https://clinicaltables.nlm.nih.gov/). [UCUM](https://ucum.org/).
+- [Apple — Add to Apple Wallet and Health Guidelines](https://developer.apple.com/wallet/add-to-apple-wallet-health-guidelines/) (lien universel).
 - [FHIR R4](https://hl7.org/fhir/R4/) et HL7® sont des marques de Health Level Seven International. [SMART Health Cards](https://spec.smarthealth.cards/) © Boston Children’s Hospital, CC BY 4.0.
 - PDF.js, Tesseract.js, Tesseract.js Core et données du modèle français Tesseract, fflate. Notices accessibles dans l’application sous **À propos et licences**. L’adaptateur figurant dans `build.js` passe le code de langue au moteur après chargement du modèle embarqué.
 - Projet indépendant, sans affiliation à Apple, LabCard ni aux organismes de normalisation.

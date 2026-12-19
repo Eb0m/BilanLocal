@@ -4,14 +4,16 @@ Application web française pour préparer une copie personnelle de résultats de
 
 ## Essayer
 
-Ouvrir la page hébergée, puis choisir **Coller un tableau** et **Essayer un exemple**. L’exemple contient des valeurs fictives à ne pas importer dans un dossier de santé.
+Ouvrir la page hébergée, puis choisir **Coller texte ou IA**, **Voir un exemple fictif**, puis **Importer les résultats**. L’exemple contient des valeurs fictives à ne pas importer dans un dossier de santé.
 
 Sur un ordinateur, le fichier autonome `BilanLocal.html` peut aussi être ouvert directement dans un navigateur. Sur iPhone, utiliser la version HTTPS dans Safari. La prévisualisation d’un fichier HTML dans Fichiers peut bloquer JavaScript. Pour installer l’application, choisir **Partager** puis **Sur l’écran d’accueil**. Charger au moins une fois la page et vérifier la disponibilité hors ligne dans **Installer l’app** avant de passer en mode avion.
 
 ## Fonctions
 
+Depuis la version 1.2, trois parcours sont distingués : **Scan IA locale** (Tesseract.js 6.0.1 et modèle LSTM français embarqué, PDF.js pour les PDF natifs), **Saisie manuelle** (sélection, unité, valeur puis ajout de chaque analyse) et **Coller texte ou IA** (consignes à copier dans son propre modèle, puis retour avec le texte obtenu). BilanLocal ne se connecte à aucun autre modèle : le choix du modèle externe et le traitement de ses données relèvent de l’utilisateur. Le transfert direct vers Santé reste inchangé.
+
 - Scan automatique par IA OCR locale (Tesseract LSTM français embarqué), texte PDF natif avec bascule automatique vers l’OCR si aucune ligne reconnue, caméra du téléphone et sélection de plusieurs pages du même prélèvement. Aucun modèle distant, compte ni installation.
-- Saisie manuelle, catalogue de 263 entrées dont des variantes d’unités, 20 catégories et 116 correspondances LOINC. Les noms courts sont propres à ce projet.
+- Saisie guidée par analyse, catalogue de 263 entrées dont des variantes d’unités, 20 catégories et 116 correspondances LOINC. Les noms courts sont propres à ce projet.
 - Collage de tableaux Markdown, de texte tabulé et de colonnes séparées par des points-virgules. Exemple ci-dessous.
 
 ```text

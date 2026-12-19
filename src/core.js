@@ -82,6 +82,7 @@ export function parse(text,{contextRows=[]}={}){
  let date='',conflict=false
  for(const page of String(text).split('\f')){
   let previous=null
+  const pageStart=rows.length
   const englishTable=/test\s+name\s+result\s+reference\s+range|test values\s+lab\s*:/i.test(page)
   // A table with several date headers and blank cells cannot be flattened
   // safely: results might belong to earlier draws. Do not select one.
@@ -107,7 +108,7 @@ export function parse(text,{contextRows=[]}={}){
      const percentage={name,value:normalizeNumber(percent),unit:'%',ref:'',original:raw}
      const absolute={name,value:normalizeNumber(value),unit:match(name,unit).units.find(u=>unitKey(u)===unitKey(unit)),ref:isolateReference(ref),original:raw}
      if(percentage.value&&Number(percentage.value.replace(',','.'))>=0&&Number(percentage.value.replace(',','.'))<=100)rows.push(percentage)
-     else if(percentage.value){skipped.push(raw);absolute.reviewWarnings=['Lecture partielle : vérifiez la concentration sur l’original.']}
+     else if(percentage.value){skipped.push(raw);absolute.percentageUnread=true}
      rows.push(absolute);previous=absolute;continue
     }
     skipped.push(raw);continue
@@ -128,6 +129,7 @@ export function parse(text,{contextRows=[]}={}){
      }
     }
     if(prior&&counted(prior.name,prior.unit)&&equivalentCount(prior,repeat[1],repeat[2].replace(/\s/g,''))){
+     prior.countCorroborated=true
      // It is the same explicitly printed count in an alternate unit, not
      // a new observation. The original chosen value remains untouched.
      const r1=reference(prior),r2=reference({value:normalizeNumber(repeat[1]),ref:isolateReference(repeat[3])})
@@ -202,6 +204,19 @@ export function parse(text,{contextRows=[]}={}){
    rows.push(row)
    if(item&&numeric.test(value))previous=row
   }
+  // An isolated fuzzy suggestion is not proof. Only this bounded glyph
+  // confusion may be repaired automatically, with actual CBC context,
+  // an explicit compatible unit, a numeric value and no competing IDR.
+  const pageRows=rows.slice(pageStart)
+  const cbcCodes=new Set(pageRows.filter(r=>match(r.name,r.unit)?.group==='Hémogramme').map(r=>match(r.name,r.unit).code))
+  const idrCandidates=pageRows.filter(r=>r.suggestion?.field==='name'&&r.suggestion.value==='IDR')
+  if(idrCandidates.length===1&&cbcCodes.size>=2&&!rows.some(r=>match(r.name,r.unit)?.code==='788-0')&&!contextRows.some(r=>match(r.name,r.unit)?.code==='788-0')){
+   const row=idrCandidates[0]
+   if(numeric.test(row.value)&&match('IDR',row.unit)?.code==='788-0'){
+    row.autoCorrection={field:'name',from:row.name,value:'IDR'}
+    row.name='IDR';delete row.suggestion
+   }
+  }
  }
  // Compare percentages only against explicitly read values from the same
  // draw. Existing verified/edited rows may be supplied by the repair UI.
@@ -222,7 +237,7 @@ export function parse(text,{contextRows=[]}={}){
   if(!rows.includes(r))return
   rejected.add(r)
   skipped.push(r.original)
-  if(rows.includes(other))other.reviewWarnings=[...new Set([...(other.reviewWarnings||[]),warning])]
+  if(rows.includes(other)&&!other.countCorroborated)other.reviewWarnings=[...new Set([...(other.reviewWarnings||[]),warning])]
  }
  if(total>0){
   for(const item of paired)if(Math.abs(item.p-item.c/total*100)>Math.max(3,0.12*item.p))reject(item,'Lecture de la concentration à vérifier sur l’original.')
@@ -248,6 +263,19 @@ export function parse(text,{contextRows=[]}={}){
    const other=paired.find(x=>x.r===r)?.other
    reject({r,other},'Lecture de la concentration à vérifier sur l’original.')
   }
+ }
+ const idrRows=rows.filter(r=>match(r.name,r.unit)?.code==='788-0'||r.suggestion?.value==='IDR')
+ if(idrRows.length>1){
+  for(const row of idrRows){
+   if(row.autoCorrection?.value!=='IDR')continue
+   const from=row.autoCorrection.from
+   row.name=from;delete row.autoCorrection
+   row.suggestion={field:'name',from,value:'IDR',message:'Libellé incertain : vérifiez s’il s’agit de l’IDR sur le document.'}
+  }
+ }
+ for(const row of rows){
+  if(row.percentageUnread&&!row.countCorroborated)row.reviewWarnings=[...new Set([...(row.reviewWarnings||[]),'Pourcentage mal lu : vérifiez la concentration sur l’original.'])]
+  delete row.percentageUnread;delete row.countCorroborated
  }
  return {rows:rows.filter(r=>!rejected.has(r)),skipped:[...new Set(skipped)],date,conflict}
 }

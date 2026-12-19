@@ -502,7 +502,7 @@ function labEditorContent(){
    ${pendingSuggestion(r)?`<button data-action="lab-suggest" data-i="${j}" class="secondary suggestion-action">${icon('edit')}Proposition : ${esc(r.suggestion.value)}</button>`:''}
    ${input('ref','Référence (facultative)',r.ref,'Bornes du document uniquement')}
    ${original&&sourceIndex!=null?(i!=null&&flagsFor(original).length?'<div class="lab-flags">'+flagsFor(original).map(f=>'<span>'+esc(f)+'</span>').join('')+'</div>':'')+sourceLink(original,sourceIndex):''}
-   ${original?.original?`<details class="lab-raw"><summary>Texte lu sur le document</summary><p class="small">${esc(original.original)}</p></details>`:''}
+   ${original?.original?`<details class="lab-raw"><summary>Texte lu sur le document</summary>${original.autoCorrection?`<p class="small">Libellé corrigé automatiquement : ${esc(original.autoCorrection.from)} → ${esc(original.autoCorrection.value)}. Valeur et unité inchangées.</p>`:''}<p class="small">${esc(original.original)}</p></details>`:''}
    ${i!=null?`<button class="link danger lab-remove" data-action="lab-remove" data-i="${i}">${icon('trash')}Retirer cette mesure</button>`:''}
   </div>`
  }).join('')}
@@ -550,38 +550,82 @@ function labMissingRow(g){
  <div class="lab-row"><div class="lab-description"><strong>${esc(g.name)}</strong><span class="lab-status">Concentration non lue</span></div><div class="lab-value"><strong class="lab-number">—</strong></div><div class="lab-reference"><span>À compléter</span></div><button class="lab-edit-button" data-action="lab-complete" data-i="${g.index}" aria-label="Compléter ${esc(g.name)}" aria-expanded="${open}">${icon(open?'close':'edit')}</button></div>
  ${open?labEditorContent():''}</article>`
 }
+const labFields=['name','value','unit','ref']
+const equalLabFields=(a,b)=>labFields.every(k=>String(a[k]||'').trim()===String(b[k]||'').trim())
+function labHasChanges(){
+ return labEditor.drafts.some((draft,j)=>!equalLabFields(draft,labEditor.baselines[j]))
+}
+function flushLab(){
+ if(!labEditor)return true
+ if(!labHasChanges()){labEditor=null;return true}
+ return saveLab({renderAfter:false,explicit:false})
+}
+// A completed orphan can remove a preceding row when the data is compacted.
+// Reidentify the clicked row after committing the previous draft.
+function switchLabTarget(index){
+ const target=index==null?null:state.rows[index]
+ if(!flushLab())return {ok:false}
+ if(!target)return {ok:true,index:null}
+ let next=state.rows.indexOf(target)
+ if(next<0){
+  const found=state.rows.map((r,i)=>analysisKey(r)===analysisKey(target)?i:-1).filter(i=>i>=0)
+  next=found.length===1?found[0]:-1
+ }
+ if(next<0){render();return {ok:false}}
+ return {ok:true,index:next}
+}
 function completeLab(index){
- if(labEditor){if(labEditor.orphanIndex===index){labEditor=null;render();return}return alertUser('Enregistrez ou annulez la modification en cours.')}
+ if(labEditor?.orphanIndex===index){labEditor=null;render();return}
+ const target=switchLabTarget(index)
+ if(!target.ok)return
+ index=target.index
  const orphan=analysisGroups(state.rows).missingAbsolute.find(g=>g.index===index)
- if(!orphan)return
- labEditor={indices:[null],drafts:[{...blank(),name:orphan.name}],orphanIndex:index}
+ if(!orphan){render();return}
+ const draft={...blank(),name:orphan.name}
+ labEditor={indices:[null],drafts:[draft],baselines:[{...draft}],orphanIndex:index}
  render();$('#lab-editor')?.scrollIntoView({block:'nearest'})
 }
 function editLab(index=null){
- if(labEditor){if(labEditor.indices[0]===index&&labEditor.orphanIndex==null){labEditor=null;render();return}return alertUser('Enregistrez ou annulez la modification en cours.')}
- if(index===null)labEditor={indices:[null],drafts:[blank()]}
+ if(labEditor&&labEditor.indices[0]===index&&labEditor.orphanIndex==null){labEditor=null;render();return}
+ const target=switchLabTarget(index)
+ if(!target.ok)return
+ index=target.index
+ if(index===null)labEditor={indices:[null],drafts:[blank()],baselines:[blank()]}
  else{
   const group=analysisGroups(state.rows).groups.find(g=>g.index===index)
-  if(!group)return
+  if(!group){render();return}
   const indices=[index]
-  labEditor={indices,drafts:indices.map(i=>({...state.rows[i]}))}
+  labEditor={indices,drafts:indices.map(i=>({...state.rows[i]})),baselines:indices.map(i=>({...state.rows[i]}))}
  }
  render();$('#lab-editor')?.scrollIntoView({block:'nearest'});if(index===null)$('#lab-editor input')?.focus()
 }
-function saveLab(){
- if(!labEditor)return
- const {indices,drafts,orphanIndex}=labEditor
- if(orphanIndex!=null&&(!['G/L','/mm³','/mm3'].includes(drafts[0].unit.trim())||match(drafts[0].name,drafts[0].unit)?.code!==match(state.rows[orphanIndex].name,'G/L')?.code))return alertUser('Recopiez la concentration imprimée (G/L ou /mm³), sans la calculer à partir du pourcentage.')
+function saveLab({renderAfter=true,explicit=true}={}){
+ if(!labEditor)return true
+ const {indices,orphanIndex}=labEditor
+ const drafts=labEditor.drafts.map(r=>({...r,...Object.fromEntries(labFields.map(k=>[k,String(r[k]||'').trim()]))}))
+ const fail=message=>{alertUser('Modification non enregistrée. '+message);return false}
+ if(orphanIndex!=null&&(!['G/L','/mm³','/mm3'].includes(drafts[0].unit)||match(drafts[0].name,drafts[0].unit)?.code!==match(state.rows[orphanIndex].name,'G/L')?.code))return fail('Recopiez la concentration imprimée (G/L ou /mm³), sans la calculer à partir du pourcentage.')
  for(const r of drafts){
-  for(const key of ['name','value','unit','ref'])r[key]=(r[key]||'').trim()
-  if(!r.name||!isValid(r.value)||!r.unit||(!/\d/.test(r.value)&&r.unit!=='—'))return alertUser('Recopiez le nom, un résultat et son unité. Pour un résultat qualitatif, indiquez — dans l’unité.')
-  if(isDifferentialPercent(r))return alertUser('Pour la formule leucocytaire, recopiez la concentration imprimée en G/L ou /mm³.')
+  if(!r.name||!isValid(r.value)||!r.unit||(!/\d/.test(r.value)&&r.unit!=='—'))return fail('Recopiez le nom, un résultat et son unité. Pour un résultat qualitatif, indiquez — dans l’unité.')
+  if(isDifferentialPercent(r))return fail('Pour la formule leucocytaire, recopiez la concentration imprimée en G/L ou /mm³.')
  }
  const next=[...state.rows]
- drafts.forEach((r,j)=>{if(!pendingSuggestion(r))delete r.suggestion;r.manuallyEdited=true;if(indices[j]===null)next.push(r);else next[indices[j]]=r})
+ drafts.forEach((r,j)=>{
+  if(!pendingSuggestion(r))delete r.suggestion
+  if(r.autoCorrection&&r[r.autoCorrection.field]!==r.autoCorrection.value)delete r.autoCorrection
+  r.manuallyEdited=true
+  // Keep the original document link when the user completes a missing count.
+  if(orphanIndex!=null){
+   const source=next[orphanIndex]
+   next[orphanIndex]={...r,original:source.original,sourceRefs:source.sourceRefs}
+  }else if(indices[j]===null)next.push(r)
+  else next[indices[j]]=r
+ })
  const keys=next.map(analysisKey)
- if(drafts.some(r=>keys.filter(k=>k===analysisKey(r)).length>1))return alertUser('Cette mesure existe déjà. Modifiez la ligne existante plutôt que de créer un doublon.')
- state.rows=compactAnalysisRows(next);labEditor=null;prepared=null;save();render()
+ if(drafts.some(r=>keys.filter(k=>k===analysisKey(r)).length>1))return fail('Cette mesure existe déjà. Modifiez la ligne existante plutôt que de créer un doublon.')
+ state.rows=compactAnalysisRows(next);labEditor=null;prepared=null;save()
+ if(renderAfter)render()
+ return true
 }
 function review(){
  const flags=allFlags(),{groups,missingAbsolute}=analysisGroups(state.rows),exportCount=healthRows(state).length
@@ -706,8 +750,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.9.1 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.9.2 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -732,7 +776,7 @@ document.addEventListener('click',async e=>{
  if(action==='close')return dialog.close()
  if(Object.hasOwn(info,action))return info[action]()
  if(busy)return
- if(labEditor&&['accueil','home','vaccin','help','reset','attention','sort','retryRead','doRetry','repair','more','next','blank'].includes(action))return alertUser('Enregistrez ou annulez la modification en cours.')
+ if(labEditor&&['accueil','home','vaccin','help','reset','attention','sort','retryRead','doRetry','repair','more'].includes(action))return alertUser('Enregistrez ou annulez la modification en cours.')
  switch(action){
  case 'accueil':case 'home':case 'vaccin':case 'help':
   if(route===routes[action]&&(route==='analyses'||route==='vaccins')&&stage!==1){stage=1;render(true)}else navigate(routes[action]);break
@@ -803,7 +847,7 @@ document.addEventListener('click',async e=>{
  case 'blank':stage=2;editLab();break
  case 'sort':state.rows.sort((a,b)=>(match(a.name,a.unit)?.group||'ZZ').localeCompare(match(b.name,b.unit)?.group||'ZZ','fr'));save();render();break
  case 'remove':state.rows.splice(i,1);save();render();break
- case 'next':advance();break
+ case 'next':if(labEditor){const changed=labHasChanges(),verified=$('#verified')?.checked;if(!flushLab())break;render();if(!changed&&verified&&$('#verified'))$('#verified').checked=true;if(changed){notice('Modification enregistrée. Confirmez à nouveau la vérification du bilan pour poursuivre.',true);break}}advance();break
  case 'card':case 'json':await download(action==='card');break
  }
 })

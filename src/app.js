@@ -1,10 +1,12 @@
 import {catalog} from './catalog.js'
 import {norm,match,parse,isValid,reference,bundle,card,healthLink,hasHealthIdentity} from './core.js'
 import {readFiles} from './read.js'
+import {createAudioModule} from './audio-ui.js'
 import {vaccines,matchVaccine,vnorm,blankShot,vaccineDate,parseVaccinations} from './vaccines.js'
 const $=s=>document.querySelector(s),panel=$('#panel'),dialog=$('#modal')
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
 const paths={
+ ear:'M6 9a7 7 0 0 1 14 0c0 3-2 4.5-4 6l-1 3a4 4 0 0 1-8-1m3-8a3 3 0 0 1 6 0c0 2-2 3-3 4m-3 2h.1',
  laboratory:'M9 3h6m-5 0v7l-6 8a2 2 0 0 0 1.6 3.2h12.8A2 2 0 0 0 20 18l-6-8V3M7 15h10m-5-2v.1m3 5v.1',
  vaccination:'M16 3l5 5M19 5l-4 4m-2-2 4 4-9 9H4v-4l9-9ZM4 20l-2 2M8 12l4 4m-1-7 4 4',
  shield:'M12 2 3.5 5.5V11Q4 18 12 22q8-4 8.5-11V5.5Z M8.5 11.5l2.5 2.6 5-5',
@@ -57,8 +59,9 @@ function activateMode(vax){
  if(current===next)return
  save();sessions[current]=capture();restore(sessions[next]||initial(vax))
 }
-const routes={accueil:'accueil',home:'analyses',vaccin:'vaccins',help:'guide'}
+const routes={accueil:'accueil',home:'analyses',vaccin:'vaccins',audio:'audition',help:'guide'}
 let route='accueil'
+const audio=createAudioModule({esc,icon,today,show,redraw:top=>render(top),active:()=>route==='audition'})
 const routeFromHash=()=>Object.values(routes).includes(location.hash.slice(1))?location.hash.slice(1):'accueil'
 function navigate(next,{push=true}={}){
  if(busy)return
@@ -87,10 +90,10 @@ function draftIn(vax){
  return !!(s.state.rows.length||s.state.vax?.shots.length||s.raw||s.state.date||Object.values(s.state.person).some(Boolean)||s.entry.query||s.entry.index!==null||Object.values(s.vEntry).some(Boolean))
 }
 function moduleCard(action,title,description,kind,vax){
- const draft=draftIn(vax)
- return `<button class="module-card ${kind}" data-action="${action}"><span class="module-icon">${icon(vax?'vaccination':'laboratory')}</span>
+ const audition=action==='audio',draft=audition?audio.hasDraft():draftIn(vax)
+ return `<button class="module-card ${kind}" data-action="${action}"><span class="module-icon">${icon(audition?'ear':vax?'vaccination':'laboratory')}</span>
  <span class="module-body"><span class="module-title">${title}</span><span class="module-description">${description}</span>
- <span class="module-link">${draft?'Reprendre mon brouillon':vax?'Importer mes vaccins':'Importer mes analyses'}${icon('right')}</span></span></button>`
+ <span class="module-link">${draft?'Reprendre mon brouillon':audition?'Importer mon audiogramme':vax?'Importer mes vaccins':'Importer mes analyses'}${icon('right')}</span></span></button>`
 }
 function welcome(){
  return `<section class="launch-hero">
@@ -108,6 +111,7 @@ function welcome(){
  <div class="module-grid" aria-label="Choisir le type de document">
  ${moduleCard('home','Analyses','Bilans sanguins, résultats biologiques et examens de laboratoire.','lab-module',false)}
  ${moduleCard('vaccin','Vaccins','Carnets, attestations de vaccination et étiquettes.','vax-module',true)}
+ ${moduleCard('audio','Audition','Audiogrammes, seuils auditifs et courbes des deux oreilles.','audio-module',false)}
  </div>
  <div class="start-help"><span>Première utilisation ?</span>${btn('help','Suivre le guide interactif','link','right')}</div>`
 }
@@ -158,9 +162,10 @@ function guide(){
  ${step===1?guideImport():step===2?guideVerify():guideFinish()}
  </section>
  <section class="guide-faq"><h2>Questions fréquentes</h2>
+ <details><summary>Comment importer un audiogramme ?</summary><p>Dans Audition, importez le document ou recopiez les seuils. Pour les courbes, calibrez deux intersections du graphique et confirmez les points de chaque oreille. Vérifiez la date et les valeurs, puis partagez l’image générée. Santé peut proposer l’import depuis Photos ou Fichiers selon votre iPhone et iOS. Aucun ajout direct à HealthKit depuis le navigateur.</p>${btn('audio','Ouvrir Audition','link','right')}</details>
  <details><summary>Quelle IA lit mes documents ?</summary><p>Tesseract.js utilise un modèle de reconnaissance optique français embarqué. PDF.js lit le texte natif des PDF. Les deux moteurs fonctionnent dans le navigateur, sans service distant.</p></details>
  <details><summary>Puis-je utiliser BilanLocal hors ligne ?</summary><p>Oui, une fois la page chargée et sa mise en cache terminée. L’ouverture et la vérification d’une carte dans Santé dépendent d’iOS.</p>${btn('install','Installer l’application','link','phone')}</details>
- <details><summary>Mes brouillons sont-ils conservés ?</summary><p>Vous pouvez naviguer entre les sections sans perdre vos brouillons en cours. Par défaut, ils restent uniquement en mémoire pendant la session. Pour les retrouver après avoir fermé l’application, activez la mémoire du navigateur lors de la vérification.</p></details>
+ <details><summary>Mes brouillons sont-ils conservés ?</summary><p>Vous pouvez naviguer entre les sections sans perdre vos brouillons en cours. Par défaut, ils restent uniquement en mémoire pendant la session. Pour les retrouver après avoir fermé l’application, activez la mémoire du navigateur lors de la vérification pour les analyses ou vaccins. Audition reste en mémoire pendant la session uniquement.</p></details>
  <details><summary>Que faire si Santé refuse la carte ?</summary><p>Vérifiez l’identité, les dates et les données, puis essayez le partage de la carte. Certaines cartes personnelles ne sont pas acceptées ; conservez votre export JSON et votre document original.</p></details>
  <details><summary>Comment les intervalles sont-ils lus ?</summary><p>La comparaison se limite aux bornes numériques indiquées dans le document. Ce n’est pas une interprétation médicale.</p></details>
  </section>`
@@ -264,12 +269,13 @@ function render(top=false){
   if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')
  })
  $('#page').hidden=isTool;panel.hidden=!isTool;$('#steps').hidden=!isTool
- const titles={accueil:'Accueil',analyses:'Analyses',vaccins:'Vaccins',guide:'Guide'}
+ const titles={accueil:'Accueil',analyses:'Analyses',vaccins:'Vaccins',audition:'Audition',guide:'Guide'}
  document.title='BilanLocal · '+titles[route]
  if(!isTool){
    $('#intro').style.display='none'
    panel.replaceChildren();$('#steps').replaceChildren();prepared=null
-   $('#page').innerHTML=route==='guide'?guide():welcome()
+   $('#page').innerHTML=route==='guide'?guide():route==='audition'?audio.html():welcome()
+   if(route==='audition')audio.mount()
  }else{
    $('#page').replaceChildren()
    const vaccine=!!state.vax
@@ -507,8 +513,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.6.1 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.7 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.7 · Audiogrammes et pointage assisté. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -534,7 +540,7 @@ document.addEventListener('click',async e=>{
  if(Object.hasOwn(info,action))return info[action]()
  if(busy)return
  switch(action){
- case 'accueil':case 'home':case 'vaccin':case 'help':
+ case 'accueil':case 'home':case 'vaccin':case 'audio':case 'help':
   if(route===routes[action]&&(route==='analyses'||route==='vaccins')&&stage!==1){stage=1;render(true)}else navigate(routes[action]);break
  case 'guide-topic':if(guideState.topic!==b.dataset.topic){guideState.topic=b.dataset.topic;resetGuideExample();guideState.step=1;render();$('#page [data-topic="'+guideState.topic+'"]')?.focus({preventScroll:true})}break
  case 'guide-mode':if(guideState.mode!==b.dataset.mode){guideState.mode=b.dataset.mode;resetGuideExample();render();$('#page [data-mode="'+guideState.mode+'"]')?.focus({preventScroll:true})}break

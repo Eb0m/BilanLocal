@@ -13,7 +13,8 @@ self.addEventListener('fetch',event=>{
  const path=clean.href===self.registration.scope?'./index.html':paths.find(p=>new URL(p,self.registration.scope).href===clean.href)
  if(!path)return
  const cached=()=>caches.open(name).then(c=>c.match(path))
- // A version query bypasses the static cache online, but still opens offline.
- if(url.search)event.respondWith(fetch(req).catch(()=>cached().then(r=>r||Response.error())))
+ // Navigations read the latest public release online, with a cached fallback offline.
+ // A version query also bypasses static caches.
+ if(req.mode==='navigate'||url.search)event.respondWith(fetch(req).catch(()=>cached().then(r=>r||Response.error())))
  else event.respondWith(cached().then(r=>r||fetch(req)))
 })

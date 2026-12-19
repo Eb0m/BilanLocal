@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {inflateRawSync} from 'node:zlib'
 import {catalog} from '../src/catalog.js'
-import {parse,match,bundle,reference,card,isValid} from '../src/core.js'
+import {parse,match,bundle,reference,card,isValid,healthLink,offlineIssuer,hasHealthIdentity} from '../src/core.js'
 const sample=`Date de prélèvement : 02/02/2025
 | Analyse | Résultat | Unité | Référence |
 | --- | --- | --- | --- |
@@ -30,17 +30,25 @@ test('Correspondances limitées aux unités prévues',()=>{
  for(const c of catalog)for(const unit of c.units)assert.equal(match(c.name,unit),c)
 })
 test('Ressources FHIR et carte personnelle',async()=>{
- const b=bundle(state),signed=await card(b)
+ const b=bundle({...state,person:{family:'Test',given:'Alice',birth:'1990-01-01'}}),signed=await card(b)
  const [header,data,sig]=signed.verifiableCredential[0].split('.').map(x=>Buffer.from(x,'base64url'))
  assert.equal(JSON.parse(header).alg,'ES256')
  assert.equal(sig.length,64)
  const body=JSON.parse(inflateRawSync(data)),entries=body.vc.credentialSubject.fhirBundle.entry
- assert.equal(body.iss,'https://bilanlocal.invalid')
+ assert.equal(body.iss,offlineIssuer)
+ assert.equal(body.nbf,Date.parse(date+'T00:00:00Z')/1000)
+ assert.deepEqual(entries[0].resource.name,[{family:'Test',given:['Alice']}])
  assert.equal(entries.length,5)
  assert.equal(entries[1].resource.valueQuantity.value,.92)
  assert.equal(entries[2].resource.valueQuantity.comparator,'<')
  assert.equal(entries[3].resource.valueString,'Négatif')
  assert.equal(entries[4].resource.code.coding[0].code,'718-7')
+ const jws=signed.verifiableCredential[0]
+ const url=new URL(healthLink(jws))
+ assert.equal(url.origin,'https://redirect.health.apple.com')
+ assert.equal(url.pathname,'/SMARTHealthCard/')
+ assert.equal(url.search,'')
+ assert.equal(url.hash.slice(1).match(/.{2}/g).map(d=>String.fromCharCode(Number(d)+45)).join(''),jws)
 })
 test('Déclaration de vaccination séparée',()=>{
  const b=bundle({...state,vax:{kind:'Autre',name:'Exemple',lot:'A1'}})
@@ -50,4 +58,15 @@ test('Déclaration de vaccination séparée',()=>{
 })
 test('Deux dates distinctes imposent une séparation des bilans',()=>{
  assert.equal(parse('Date de prélèvement : 2025-01-21\nDate de prélèvement : 2025-01-22').conflict,true)
+})
+
+test('La carte Santé conserve les seules lignes codées et distingue le JSON complet',()=>{
+ const p={given:'Alice',family:'Test',birth:'1990-01-01'}
+ assert.ok(hasHealthIdentity(p))
+ assert.equal(hasHealthIdentity({name:'Alice Test'}),false)
+ const full=bundle({...state,person:p})
+ const health=bundle({...state,person:p},{health:true})
+ assert.equal(full.entry.length,5)
+ assert.equal(health.entry.length,4)
+ assert.ok(health.entry.slice(1).every(e=>e.resource.code.coding?.length&&!e.resource.note))
 })

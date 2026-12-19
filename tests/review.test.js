@@ -48,3 +48,10 @@ test('Residual text is merged without duplicated values or overwriting existing 
  assert.ok(merged.rows[1].rereadConflict)
  assert.equal(merged.conflicts.length,1)
 })
+test('La relecture complète une référence vide, sans écraser une ligne corrigée',()=>{
+ const current=parse('Plaquettes 252 G/L').rows
+ const next=parse('Plaquettes 252 G/L (170-440)').rows
+ assert.equal(mergeReread(current,next).rows[0].ref,'(170-440)')
+ current[0].manuallyEdited=true
+ assert.equal(mergeReread(current,next).rows[0].ref,'')
+})

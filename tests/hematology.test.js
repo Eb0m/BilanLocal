@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {parse,match,reference,isReadableReference,combinePageReadings,metricKey,bundle,analysisGroups,healthRows,isDifferentialPercent} from '../src/core.js'
+import {parse,match,reference,isReadableReference,combinePageReadings,metricKey,bundle,analysisGroups,healthRows,isDifferentialPercent,compactAnalysisRows} from '../src/core.js'
 import {attachSources,analysisFlags} from '../src/review.js'
 // Entirely fictitious layout matching a common French haemogram.
 const sample=`Intervalle de référence Antériorités
@@ -34,7 +34,7 @@ test('hémogramme ponctué et formule double : 16 résultats distincts, sans dou
  assert.equal(rows.find(r=>r.unit==='G/L'&&r.name==='Polynucléaires neutrophiles').ref,'(1.70–7.20)')
  const state={person:{},date:'2025-01-05',rows}
  assert.equal(bundle(state,{health:true}).entry.length,13)
- assert.equal(bundle(state).entry.length,17)
+ assert.equal(bundle(state).entry.length,13)
  assert.equal(analysisGroups(rows).groups.length,12)
  assert.equal(analysisGroups(rows).complementary.size,4)
  assert.ok(healthRows(state).some(r=>r.name==='Hématocrite'&&r.unit==='%'))
@@ -77,12 +77,71 @@ test('lecture OCR du séparateur et unité VGM incertaine : deux propositions no
  assert.equal(p.rows[1].ref,'');assert.equal(p.rows[2].unit,'G/L')
 })
 
-test('Pourcentage de formule seul : pas de concentration inventée, conservé dans le JSON',()=>{
+test('Pourcentage de formule seul : pas de concentration inventée, absent des exports',()=>{
  const rows=parse('Neutrophiles 53 %\nHbA1c 5,2 %\nHématocrite 42 %').rows
  assert.equal(rows.length,3)
- assert.equal(analysisGroups(rows).groups.length,3)
+ assert.equal(analysisGroups(rows).groups.length,2);assert.equal(analysisGroups(rows).missingAbsolute.length,1)
  const state={person:{},date:'2025-01-05',rows}
  assert.deepEqual(healthRows(state).map(r=>r.name),['HbA1c','Hématocrite'])
  const health=bundle(state,{health:true});assert.equal(health.entry.length,3)
- assert.equal(bundle(state).entry.length,4)
+ assert.equal(bundle(state).entry.length,3)
+})
+
+test('Soit absent ou déformé : la concentration explicite et sa référence sont prioritaires',()=>{
+ for(const marker of ['Soit','S0it','—','', 'mwsSoit']){
+  const p=parse('Basophiles 0,7 % '+marker+' 0,04 G/L (0,00-0,10) 0,03')
+  const rows=healthRows({rows:p.rows})
+  assert.equal(rows.length,1,marker);assert.equal(rows[0].value,'0,04');assert.equal(rows[0].ref,'(0,00-0,10)')
+  assert.equal(analysisGroups(p.rows).missingAbsolute.length,0)
+ }
+})
+test('Soit sur une autre ligne ou unité perdue : reprendre seulement la concentration imprimée',()=>{
+ for(const line of ['Basophiles 0,7 % Soit','Basophiles 0,7 % 0,04']){
+  const p=parse(line+'\n40 /mm3 (0-100)')
+  assert.equal(healthRows({rows:p.rows}).length,1)
+  assert.equal(healthRows({rows:p.rows})[0].value,'40')
+  assert.equal(healthRows({rows:p.rows})[0].unit,'/mm³')
+  assert.equal(p.rows[0].ref,'')
+ }
+ const p=parse('Basophiles 0,7 % 0,04')
+ assert.equal(p.rows[0].ref,'')
+ assert.equal(analysisGroups(p.rows).groups.length,0)
+ assert.equal(analysisGroups(p.rows).missingAbsolute.length,1)
+ assert.equal(healthRows({rows:p.rows}).length,0)
+ assert.equal(parse('Basophiles 0,7 %\f40 /mm3 (0-100)').rows.length,1)
+})
+test('Plaquettes : référence alternative reprise seulement si les résultats sont explicitement équivalents',()=>{
+ const p=parse('Plaquettes 252 G/L 310\n252 000 /mm3 (170 000-440 000)')
+ assert.equal(p.rows.length,1);assert.equal(p.rows[0].value,'252')
+ assert.deepEqual(reference(p.rows[0]),{low:170,high:440,status:'Dans l’intervalle'})
+ const q=parse('Plaquettes 252 G/L 310\n257 000 /mm3 (170 000-440 000)')
+ assert.equal(q.rows[0].ref,'')
+})
+test('VPM : intervalle explicite fragmenté, historique exclu',()=>{
+ const p=parse('Volume plaquettaire moyen 10,1 fL\n(8,0 – 12,5) 9,7')
+ assert.equal(p.rows.length,1);assert.equal(p.rows[0].ref,'(8,0 – 12,5)')
+ assert.equal(parse('Volume plaquettaire moyen 10,1 fL 8,0–12,5 9,7').rows[0].ref,'8,0–12,5')
+ assert.equal(parse('Volume plaquettaire moyen 10,1 fL 9,7').rows[0].ref,'')
+})
+test('Deuxième lecture complète une référence sans remplacer une valeur déjà lue',()=>{
+ const native='Plaquettes 252 G/L 310\nVolume plaquettaire moyen 10,1 fL'
+ const optical='Plaquettes 252 G/L (170-440) 310\nVolume plaquettaire moyen 10,1 fL (8-12) 9,7'
+ const combined=combinePageReadings(native,optical)
+ assert.deepEqual(parse(combined.text).rows.map(r=>r.ref),['(170-440)','(8-12)'])
+ const mismatch=combinePageReadings(native,'Plaquettes 257 G/L (170-440)')
+ assert.equal(parse(mismatch.text).rows[0].ref,'')
+ assert.equal(parse(mismatch.text).rows[0].value,'252')
+})
+test('Les pourcentages leucocytaires ne sont ni exportés ni conservés comme résultats',()=>{
+ const rows=parse('Basophiles 0,7 % Soit 0,04 G/L\nNeutrophiles 50 %\nHématocrite 40 %\nHbA1c 5,4 %').rows
+ const compact=compactAnalysisRows(rows)
+ assert.equal(compact.filter(isDifferentialPercent).length,1)
+ assert.equal(compact.find(isDifferentialPercent).value,'')
+ assert.equal(analysisGroups(compact).missingAbsolute[0].name,'Neutrophiles')
+ const state={person:{},date:'2025-01-05',rows:compact}
+ for(const health of [true,false]){
+  const codes=bundle(state,{health}).entry.slice(1).map(e=>e.resource.code.coding?.[0]?.code)
+  assert.ok(codes.includes('4544-3'));assert.ok(codes.includes('704-7'))
+  assert.ok(!codes.includes('706-2')&&!codes.includes('770-8'))
+ }
 })

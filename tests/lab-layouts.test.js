@@ -88,3 +88,58 @@ test('When it is unclear which disjoint percentages are wrong, withhold them rat
  assert.ok(p.rows.every(r=>r.unit==='G/L'))
  assert.equal(p.skipped.length,2)
 })
+
+test('PDF avec texte incomplet : comparer la lecture du rendu et récupérer les concentrations',async()=>{
+ const {reconcilePdfPage,healthRows}=await import('../src/core.js')
+ const native='Plaquettes 252 G/L 310\nBasophiles 0,7 % 0,04'
+ const visual='Plaquettes 252 G/L (170-440) 310\nBasophiles 0,7 % Soit 0,04 G/L (0-0,10)\nVolume plaquettaire moyen 10,1 fL (8-12)'
+ const result=reconcilePdfPage(native,visual)
+ const rows=healthRows({rows:parse(result.text).rows})
+ assert.equal(rows.length,3)
+ assert.equal(rows.find(r=>r.name==='Plaquettes').ref,'(170-440)')
+ assert.equal(rows.find(r=>r.name==='Basophiles').unit,'G/L')
+ assert.equal(rows.find(r=>r.name==='Volume plaquettaire moyen').ref,'(8-12)')
+})
+test('PDF avec couche OCR erronée : divergence explicite sans fabriquer de valeurs',async()=>{
+ const {reconcilePdfPage}=await import('../src/core.js')
+ const native='Plaquettes 310 G/L (170-440)'
+ const visual='Plaquettes 252 G/L (170-440)'
+ const result=reconcilePdfPage(native,visual,{largeImage:true})
+ assert.equal(parse(result.text).rows[0].value,'252')
+ assert.ok(result.issues.some(i=>i.message.includes('310 G/L')&&i.message.includes('252 G/L')))
+ const digital=reconcilePdfPage(native,visual)
+ assert.equal(parse(digital.text).rows[0].value,'310')
+ assert.ok(digital.issues.some(i=>i.message.includes('310 G/L')&&i.message.includes('252 G/L')))
+})
+test('Double lecture PDF : aucune fusion entre prélèvements différents',async()=>{
+ const {reconcilePdfPage}=await import('../src/core.js')
+ const a='Date de prélèvement : 2025-01-03\nPlaquettes 252 G/L (170-440)'
+ const b='Date de prélèvement : 2025-02-03\nHémoglobine 13,2 g/dL (11-16)'
+ const r=reconcilePdfPage(a,b,{largeImage:true})
+ assert.equal(parse(r.text).rows.length,1)
+ assert.equal(parse(r.text).date,'2025-01-03')
+ assert.ok(r.notes.some(n=>n.includes('date du prélèvement')))
+})
+
+test('Une ligne PDF mixte conserve les unités, références et annotations malgré les baselines décalées',async()=>{
+ const {pdfTextLines}=await import('../src/pdf-layout.js')
+ const fragment=(str,x,y,height)=>({str,transform:[height,0,0,height,x,y],height})
+ const fragments=[
+  fragment('Hématies',30,100,10),fragment('[AC]',76,102.95,6),
+  fragment('4,80',315,100,10),fragment('T/L',340,100.95,9),
+  fragment('(4,10',395,100.95,9),fragment('−',420,100.95,9),
+  fragment('5,20)',425,100.95,9),fragment('4,63',540,100.95,9),
+  fragment('Plaquettes',30,88,10),fragment('260 G/L',315,88,10),fragment('(180 − 400)',395,88.95,9)
+ ]
+ const p=parse(pdfTextLines(fragments.reverse()))
+ assert.equal(p.rows.length,2)
+ assert.equal(p.rows[0].name,'Hématies')
+ assert.equal(p.rows[0].value,'4,80')
+ assert.deepEqual(reference(p.rows[0]),{low:4.1,high:5.2,status:'Dans l’intervalle'})
+ assert.equal(p.rows[1].value,'260')
+})
+test('Date de prélèvement PDF fragmentée par des tirets Unicode, sans utiliser les antériorités',()=>{
+ const p=parse('Prélevé le 03 − 01 − 2025 09:00\n02 − 01 − 2024\nHémoglobine 13,2 g/dL (11-16)')
+ assert.equal(p.date,'2025-01-03')
+ assert.equal(p.rows.length,1)
+})

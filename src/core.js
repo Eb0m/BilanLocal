@@ -1,7 +1,7 @@
 import {catalog} from './catalog.js'
 import {deflateSync} from 'fflate'
 export const norm=s=>s.toLowerCase().replace(/œ/g,'oe').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9%]+/g,' ').trim()
-const unitKey=u=>u.trim().replace(/μ|u(?=[gmLlUI])/g,'µ').replace(/³/g,'3').replace(/\s/g,'').replace(/litre/i,'L').replace(/l$/,'L')
+const unitKey=u=>u.trim().replace(/μ|u(?=[gmLlUI])/g,'µ').replace(/³/g,'3').replace(/\s/g,'').replace(/litre/i,'L').replace(/l$/i,'L')
 export function match(name,unit){
  const key=norm(name)
  return catalog.find(c=>c.aliases.some(a=>norm(a)===key)&&c.units.some(u=>unitKey(u)===unitKey(unit)))
@@ -51,9 +51,9 @@ function quantity(value,unit){
  const ok=catalog.some(c=>c.units.includes(unit))&&!['—','copies/mL','mOsm/kg'].includes(unit)
  return {value,...(unit==='—'?{}:{unit}),...(ok?{system:'http://unitsofmeasure.org',code}:{})}
 }
-export function bundle(state){
+export function bundle(state,{health=false}={}){
  const {person:p,date,rows,vax}=state
- const patient={resourceType:'Patient',...(p.name&&{name:[{text:p.name}]}),...(p.gender&&{gender:p.gender}),...(p.birth&&{birthDate:p.birth})}
+ const patient={resourceType:'Patient',...(p.family&&p.given?{name:[{family:p.family.trim(),given:[p.given.trim()]}]}:p.name?{name:[{text:p.name}]}:{}),...(p.gender&&{gender:p.gender}),...(p.birth&&{birthDate:p.birth})}
  const subject={reference:'resource:0'}
  const observation=r=>{
    const item=match(r.name,r.unit),code={text:r.name}
@@ -64,9 +64,9 @@ export function bundle(state){
      if(n[1])valueQuantity.comparator=({'≤':'<=','≥':'>='})[n[1]]||n[1]}
    const {low,high}=reference(r)
    const range=low!=null?{low:quantity(low,r.unit),high:quantity(high,r.unit)}:{text:r.ref}
-   return {resourceType:'Observation',status:'final',category:[{coding:[{system:'http://terminology.hl7.org/CodeSystem/observation-category',code:'laboratory'}]}],subject,code,effectiveDateTime:date,valueString,valueQuantity,...(r.ref&&{referenceRange:[range]}),note:[{text:'Transcription personnelle non vérifiée.'}]}
+   return {resourceType:'Observation',status:'final',category:[{coding:[{system:'http://terminology.hl7.org/CodeSystem/observation-category',code:'laboratory'}]}],subject,code,effectiveDateTime:date,valueString,valueQuantity,...(r.ref&&(!health||low!=null)&&{referenceRange:[range]}),...(!health&&{note:[{text:'Transcription personnelle non vérifiée.'}]})}
  }
- const resources=vax?[{resourceType:'Immunization',status:'completed',vaccineCode:{text:vax.name+' · '+vax.kind},patient:subject,occurrenceDateTime:date,primarySource:false,reportOrigin:{text:'Déclaration personnelle'},...(vax.lot&&{lotNumber:vax.lot}),...(vax.place&&{location:{display:vax.place}})}]:rows.map(observation)
+ const resources=vax?[{resourceType:'Immunization',status:'completed',vaccineCode:{text:vax.name+' · '+vax.kind},patient:subject,occurrenceDateTime:date,primarySource:false,reportOrigin:{text:'Déclaration personnelle'},...(vax.lot&&{lotNumber:vax.lot}),...(vax.place&&{location:{display:vax.place}})}]:rows.filter(r=>!health||match(r.name,r.unit)?.code).map(observation)
  return {resourceType:'Bundle',type:'collection',entry:[patient,...resources].map((resource,i)=>({fullUrl:'resource:'+i,resource}))}
 }
 const bytes=s=>new TextEncoder().encode(s)
@@ -75,6 +75,9 @@ function b64(arr){
  for(const v of arr)s+=String.fromCharCode(v)
  return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
 }
+export const offlineIssuer='https://eb0m.github.io/BilanLocal/offline'
+export const healthLink=jws=>'https://redirect.health.apple.com/SMARTHealthCard/#'+Array.from(jws,c=>String(c.charCodeAt(0)-45).padStart(2,'0')).join('')
+export const hasHealthIdentity=p=>!!(p.family?.trim()&&p.given?.trim()&&p.birth)
 export async function card(fhirBundle){
  const subtle=globalThis.crypto.subtle
  if(!subtle)throw Error('Ouvrez BilanLocal via HTTPS, localhost ou le fichier autonome pour activer la signature locale.')
@@ -82,9 +85,12 @@ export async function card(fhirBundle){
  const {crv,kty,x,y}=await subtle.exportKey('jwk',keys.publicKey)
  const kid=b64(new Uint8Array(await subtle.digest('SHA-256',bytes(JSON.stringify({crv,kty,x,y})))))
  const header=b64(bytes(JSON.stringify({alg:'ES256',zip:'DEF',kid})))
+ if(fhirBundle.entry.length<2)throw Error('Aucun résultat codé disponible pour Santé.')
  const type=['https://smarthealth.cards#health-card']
  type.push('https://smarthealth.cards#'+(fhirBundle.entry[1].resource.resourceType==='Observation'?'laboratory':'immunization'))
- const body={iss:'https://bilanlocal.invalid',nbf:Math.floor(Date.now()/1000),vc:{type,credentialSubject:{fhirVersion:'4.0.1',fhirBundle}}}
+ const first=fhirBundle.entry[1].resource
+ const date=first.effectiveDateTime||first.occurrenceDateTime
+ const body={iss:offlineIssuer,nbf:Math.floor(Date.parse(date+'T00:00:00Z')/1000),vc:{type,credentialSubject:{fhirVersion:'4.0.1',fhirBundle}}}
  const unsigned=header+'.'+b64(deflateSync(bytes(JSON.stringify(body))))
  const alg={name:'ECDSA',hash:'SHA-256'}
  const sig=await subtle.sign(alg,keys.privateKey,bytes(unsigned))

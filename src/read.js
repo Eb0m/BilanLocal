@@ -1,5 +1,6 @@
 import {createWorker} from 'tesseract.js'
 import {gunzipSync} from 'fflate'
+import {parse} from './core.js'
 const data=/*BINARY*/{}
 const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0))
 const jsURL=name=>URL.createObjectURL(new Blob([gunzipSync(bytes(data[name]))],{type:'text/javascript'}))
@@ -18,8 +19,9 @@ export async function readFiles(files,notify,force){
  let worker,workerPath,doc
  const results=[]
  async function scan(canvas){
-   notify('Lecture de l’image sur cet appareil…')
+   notify('IA locale · Reconnaissance du document…')
    if(!worker){
+     notify('IA locale · Chargement du modèle embarqué…')
      workerPath=jsURL('ocr')
      worker=await createWorker([{code:'fra',data:bytes(data.fra)}],1,{workerPath,workerBlobURL:false,cacheMethod:'none',errorHandler:()=>{},logger:m=>{if(m.status==='recognizing text')notify('Reconnaissance du texte · '+Math.round(m.progress*100)+' %')}})
      await worker.setParameters({tessedit_pageseg_mode:'6'})
@@ -42,12 +44,13 @@ export async function readFiles(files,notify,force){
          notify('Page '+n+' sur '+doc.numPages)
          const page=await doc.getPage(n)
          let text=force?'':lines((await page.getTextContent()).items)
-         if(text.trim().length<12){
+         if(text.trim().length<12||!parse(text).rows.length){
            const v=page.getViewport({scale:1}),viewport=page.getViewport({scale:Math.min(3,2400/Math.max(v.width,v.height))})
            const canvas=document.createElement('canvas')
            canvas.width=viewport.width;canvas.height=viewport.height
            await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise
-           text=await scan(canvas)
+           const recognized=await scan(canvas)
+           if(force||parse(recognized).rows.length>parse(text).rows.length||text.trim().length<12)text=recognized
          }
          results.push(text)
          page.cleanup()

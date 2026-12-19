@@ -113,3 +113,11 @@ footer button{padding:6px}dialog{padding:16px}label{font-size:13px}
 }
 @media(min-width:480px) and (max-width:720px){.art{width:27%;top:12px}#intro p{max-width:73%}}
 @media(max-width:365px){.brand{font-size:18px}.badge{padding:6px 7px;font-size:11px}.steps{font-size:12px;gap:3px}.steps b{height:21px;width:21px}.panel{padding:10px}.art{width:30%}.tabs button{font-size:12px}}
+
+.scan-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:9px;width:100%;margin:7px 0}
+.scan-actions .main{margin:0}.scan-options{width:100%;text-align:left;background:transparent}.scan-options .check{margin:10px 0 0}
+.health-box{display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:center;border:1px solid #d5dff2;border-radius:16px;padding:15px;background:#f8fbff}
+.health-symbol{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:white;color:#dc315a;font-size:30px}
+.health-box h3,.health-box p{margin:0}.health-box>#handoff,.health-box>p{grid-column:1/-1}
+.health-add{display:flex;justify-content:center;align-items:center;gap:8px;text-decoration:none;border-radius:12px;font-weight:700;text-align:center;margin:3px 0 10px}
+@media(max-width:720px){.scan-actions>*{width:100%!important}.scan-actions{margin-top:5px}}

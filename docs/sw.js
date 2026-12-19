@@ -1,4 +1,4 @@
-const prefix='bilanlocal-'+self.registration.scope+'-',name=prefix+'865271513e21b5'
+const prefix='bilanlocal-'+self.registration.scope+'-',name=prefix+'fe45faa7f3fdd3'
 const paths=['./index.html','./app.webmanifest','./icon-192.png','./icon-512.png']
 self.addEventListener('install',event=>event.waitUntil(caches.open(name).then(c=>c.addAll(paths)).then(()=>self.skipWaiting())))
 self.addEventListener('activate',event=>event.waitUntil((async()=>{

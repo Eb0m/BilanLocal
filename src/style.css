@@ -11,7 +11,7 @@ button,.btn{cursor:pointer;display:inline-flex;align-items:center;justify-conten
 button:hover,.btn:hover{background:#e8efff;color:var(--blue)}
 button:disabled{opacity:.48;cursor:default}
 :focus-visible{outline:3px solid #6395fc;outline-offset:3px}
-.brand{font-size:23px;font-weight:750;letter-spacing:-.9px;gap:0;padding:0}
+.brand{font-size:23px;font-weight:750;letter-spacing:-.9px;gap:0;padding:6px 12px;border-radius:14px;white-space:nowrap;flex-shrink:0}
 .brand span,em,.active,.link{color:var(--blue);font-style:normal}
 .brand img{width:37px;margin-right:9px}
 nav{gap:4px;color:var(--muted)}
@@ -92,7 +92,7 @@ progress{width:80%;accent-color:var(--blue)}
 @media(max-width:720px){
 .wrap{width:92%}.bar{height:auto;flex-wrap:wrap;padding:10px 0 6px;gap:6px}
 nav{order:3;flex:0 0 100%}nav button{flex:1;font-size:14px;min-height:40px}
-.brand{font-size:20px}.brand img{width:32px;margin-right:6px}.badge{font-size:12px;padding:7px 10px;gap:5px}
+.brand{font-size:20px;padding:5px 10px}.brand img{width:32px;margin-right:6px}.badge{font-size:12px;padding:7px 10px;gap:5px}
 #intro{padding:23px 0 21px;position:relative}
 h1{font-size:clamp(25px,6.65vw,40px);width:max-content}.art{position:absolute;width:34%;right:-2%;top:16px}
 #intro p{font-size:15px;line-height:1.45;margin-top:13px;max-width:100%}
@@ -112,7 +112,7 @@ h2{font-size:20px}.below{display:grid;justify-content:center;gap:0;margin:8px 0 
 footer button{padding:6px}dialog{padding:16px}label{font-size:13px}
 }
 @media(min-width:480px) and (max-width:720px){.art{width:27%;top:12px}#intro p{max-width:73%}}
-@media(max-width:365px){.brand{font-size:18px}.badge{padding:6px 7px;font-size:11px}.steps{font-size:12px;gap:3px}.steps b{height:21px;width:21px}.panel{padding:10px}.art{width:30%}.tabs button{font-size:12px}}
+@media(max-width:365px){.brand{font-size:18px;padding:5px 8px}.badge{padding:6px 7px;font-size:11px}.steps{font-size:12px;gap:3px}.steps b{height:21px;width:21px}.panel{padding:10px}.art{width:30%}.tabs button{font-size:12px}}
 
 .health-box{display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:center;border:1px solid #d5dff2;border-radius:16px;padding:15px;background:#f8fbff}
 .health-symbol{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:white;color:#dc315a;font-size:30px}

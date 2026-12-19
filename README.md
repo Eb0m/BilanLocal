@@ -68,7 +68,9 @@ Pour GitHub Pages, publier la branche `main` et sélectionner le dossier `/docs`
 - PDF.js, Tesseract.js, Tesseract.js Core et données du modèle français Tesseract, fflate. Notices accessibles dans l’application sous **À propos et licences**. L’adaptateur figurant dans `build.js` passe le code de langue au moteur après chargement du modèle embarqué.
 - Projet indépendant, sans affiliation à Apple, LabCard ni aux organismes de normalisation.
 
-## Audition (version 1.7)
+## Module Audition — désactivé dans la version publique 1.7.1
+
+Code conservé pour développement ultérieur. Il n’est pas inclus dans le bundle public, ni accessible depuis l’accueil, la navigation, le guide ou un lien direct. Les anciennes copies hors ligne peuvent encore contenir la version 1.7 jusqu’à mise à jour.
 
 Le module Audition propose le scan local (PDF, JPG, PNG), la saisie manuelle et le collage d'un tableau de seuils. Il conserve son brouillon en mémoire, indépendamment des bilans et vaccins. Seuls les seuils tonals aériens en dB HL sont acceptés ; le zéro est une valeur, une absence de réponse ou de mesure reste vide. La reconnaissance de texte ne constitue pas une lecture fiable des courbes. Le pointage assisté utilise deux intersections connues d'une grille logarithmique droite, puis demande une confirmation de chaque estimation. Vérifier systématiquement l'oreille, les fréquences, les seuils et la date sur l'original. Ne pas mélanger plusieurs examens, conduction osseuse, audiométrie vocale ou valeurs ambiguës.
 

@@ -1,7 +1,7 @@
 import {catalog} from './catalog.js'
 import {norm,match,parse,isValid,reference,bundle,card,healthLink,hasHealthIdentity} from './core.js'
 import {readFiles,previewPage} from './read.js'
-import {attachSources,analysisFlags,vaccineFlags,analysisKey,mergeReread} from './review.js'
+import {attachSources,analysisFlags,vaccineFlags,analysisKey,mergeReread,mergeRepair} from './review.js'
 import {vaccines,matchVaccine,vnorm,blankShot,vaccineDate,parseVaccinations} from './vaccines.js'
 const $=s=>document.querySelector(s),panel=$('#panel'),dialog=$('#modal')
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
@@ -455,7 +455,7 @@ async function process(files,{retry=false}={}){
    }else{
      // Only retain the first imported batch for an explicit re-read; never
      // replace a collection built from several separate imports.
-     replayFiles=allowReplay&&result.hasPdf?batch:[]
+     replayFiles=allowReplay?batch:[]
      readingNotes=allowReplay?result.notes:[...readingNotes,...result.notes]
      raw=result.text
      ingest(result.pages)
@@ -489,7 +489,7 @@ function review(){
  ${input('date',v?'Date de vaccination':'Date de prélèvement',state.date,'','date')}
  ${v?'':`<div class="review-summary"><strong>${state.rows.length} analyse${state.rows.length>1?'s':''} à vérifier</strong><span>${state.rows.filter(r=>!match(r.name,r.unit)?.code).length} sans correspondance Santé</span></div><div class="warn">Comparez chaque valeur, unité et date au document original. La lecture peut omettre des lignes ou des virgules. Les intervalles viennent du bilan.</div>
  ${readingNotes.length?`<details ${readingNotes.some(n=>/différente|ambiguë|date|échoué|supplémentaire|Aucune analyse/.test(n))?'open':''}><summary>Points à vérifier après la lecture (${readingNotes.length})</summary><ul>${readingNotes.map(note=>'<li>'+esc(note)+'</li>').join('')}</ul></details>`:''}
- ${replayFiles.length?`<div class="line"><span class="small">Résultats incorrects ou manquants ?</span>${btn('retryRead','Relire le PDF','link','file')}</div>`:''}
+ ${replayFiles.length?`<div class="line"><span class="small">Résultats incorrects ou manquants ?</span>${btn('retryRead','Relire le document','link','file')}</div>`:''}
  ${missed.length?`<details><summary>${missed.length} ligne${missed.length>1?'s':''} à examiner</summary><p class="small">Vérifiez les éléments non reconnus (résultats, libellés ou texte informatif). Corrigez uniquement les résultats utiles en séparant les colonnes par des points-virgules.</p><textarea id="repair" aria-label="Lignes non importées" spellcheck="false">${esc(missed.join('\n'))}</textarea><button data-action="repair" class="link">Relire les lignes corrigées</button></details>`:''}
  <div class="line attention-bar"><span id="attention-count" class="small"></span><div class="row">${btn('attention','Priorité','link')}${btn('sort','Par catégorie','link')}</div></div>
  <datalist id="units">${[...new Set(catalog.flatMap(c=>c.units))].map(x=>opt(x,x)).join('')}</datalist>
@@ -596,8 +596,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.8.2 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.8.3 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -655,7 +655,7 @@ document.addEventListener('click',async e=>{
  case 'zoomImage':{const frame=b.closest('.source-viewer').querySelector('.source-frame'),zoom=frame.classList.toggle('zoomed');b.textContent=zoom?'Zoom −':'Zoom +';break}
  case 'attention':{const flags=allFlags();currentRows().sort((a,b)=>Number(!!flags.get(b).length)-Number(!!flags.get(a).length));save();render();break}
  case 'chrono':if(state.vax){state.vax.shots.sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));save();render()}break
- case 'retryRead':if(replayFiles.length)show('Relire le PDF ?',`<p>Le moteur va lire les pages comme des images. Cela peut prendre plus de temps. La lecture actuelle et vos corrections seront conservées. Seuls les nouveaux résultats clairement identifiés peuvent être ajoutés ; les divergences seront signalées.</p><div class="actions">${btn('close','Annuler','secondary')}${btn('doRetry','Relire le document','main')}</div>`);break
+ case 'retryRead':if(replayFiles.length)show('Relire le document ?',`<p>Le moteur va relire le document optiquement sur cet appareil. Cela peut prendre plus de temps. Les valeurs actuelles et vos corrections restent conservées. Seuls les nouveaux résultats clairement identifiés peuvent être ajoutés ; les divergences seront signalées.</p><div class="actions">${btn('close','Annuler','secondary')}${btn('doRetry','Relire le document','main')}</div>`);break
  case 'doRetry':dialog.close();await process(replayFiles,{retry:true});break
  case 'prompt':info.prompt();break
  case 'copy':try{await navigator.clipboard.writeText(state.vax?vaccinePrompt:promptText);b.textContent='Consignes copiées ✓'}catch{info.prompt();$('#prompt').select()}break
@@ -663,10 +663,13 @@ document.addEventListener('click',async e=>{
  case 'clear-text':raw='';if(!state.rows.length&&!vaccinesCount())demo=false;render();break
  case 'sample':if(state.vax){raw='| Vaccin | Date de vaccination | Lot | Dose/rappel | Professionnel |\n| --- | --- | --- | --- | --- |\n| Repevax | 2025-02-10 | AB1234 | Rappel | |\n| Vaxigrip | 2025-10-15 | EF5678 | | |';demo=true;render();break}raw='Date de prélèvement : 2025-02-10\n| Analyse | Résultat | Unité | Référence |\n| --- | --- | --- | --- |\n| Glycémie à jeun | 0,92 | g/L | 0,70 - 1,10 |\n| Hémoglobine | 14,1 | g/dL | 12 - 16 |\n| CRP | <1 | mg/L | <5 |';demo=true;render();notice('Exemple fictif chargé. Touchez Importer les résultats pour essayer.',true);break
  case 'repair':{
-  const result=parse($('#repair').value)
+  const result=parse($('#repair').value,{contextRows:state.rows})
   if(result.conflict||result.date&&state.date&&state.date!==result.date)return alertUser('Vérifiez les dates de prélèvement.')
   if(!result.rows.length&&result.skipped.length)return alertUser('Utilisez la forme Analyse ; Résultat ; Unité ; Référence.')
-  missed=result.skipped;state.rows.push(...result.rows);save();render();break
+  const recovered=mergeRepair(state.rows,attachSources(result.rows,sourcePages))
+  missed=[...new Set([...result.skipped,...recovered.conflicts])];state.rows=recovered.rows
+  if(result.date&&!state.date)state.date=result.date
+  save();render();if(recovered.conflicts.length)notice('Certaines lignes existent avec une autre valeur. Comparez au document : aucune valeur actuelle n’a été remplacée.');break
  }
  case 'parse':if(!raw.trim())return alertUser('Collez le texte ou le tableau de votre bilan dans le champ.');if(state.rows.length)replayFiles=[];if(state.vax)ingestVaccines();else ingest();break
  case 'choose':{const c=catalog[i];entry={...freshEntry(),index:i,name:c.name,unit:c.units.length===1?c.units[0]:''};render();$('#entry-value').focus();break}
@@ -704,5 +707,5 @@ window.addEventListener('popstate',syncRoute);window.addEventListener('hashchang
 render()
 if(remember&&(route==='analyses'||route==='vaccins'))notice('Brouillon restauré depuis cet appareil.',true)
 if(!offline&&'serviceWorker' in navigator&&window.isSecureContext){
- navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{offline=true}).catch(()=>{})
+ navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(()=>{offline=true}).catch(()=>{})
 }

@@ -39,7 +39,10 @@ const continuation=new RegExp(String.raw`^(${numberText})\s*(/\s*mm[³3]|G\s*/\s
 const simpleLine=new RegExp(String.raw`^(.+?)\s*:?\s+([<>≤≥]=?\s*${numberText}|${numberText})\s*(?:(?:High|Low|H|L)\s+)?([a-zA-Zµμ%/][\wµμ%.\/³²,]*)\s*(.*)$`)
 const differential=(name,unit)=>match(name,unit)?.group==='Formule leucocytaire'
 const counted=(name,unit)=>differential(name,unit)||match(name,unit)?.code==='777-3'
-const accreditation=/\s+(?:[\[(!]?a[cCiI]?[\])!]?|[©][!)]?)(?=\s+[<>≤≥+−-]?[0-9.,])/gi
+// The small accreditation superscript can be rendered by OCR as punctuation,
+// letters or a copyright symbol. Only strip a bounded marker after a known
+// analysis label, never letters from the measurement itself.
+const accreditation=/\s+['‘’"“”«»\[({!|]*\s*(?:a[cCiI©]{0,2}|©[iI]?)\s*['‘’"“”«»\])}!|]*(?=\s+(?:[<>≤≥+−-]\s*)?[0-9.,%])/gi
 function cleanAccreditation(line){
  return line.replace(accreditation,(marker,offset,full)=>{
   const prefix=full.slice(0,offset)
@@ -66,7 +69,7 @@ const equivalentCount=(first,value,unit)=>{
 // Recognize only the standard headings; never discard an arbitrary unknown
 // medical result. A suspicious OCR rendition of IDR is retained un-coded.
 const isHeading=s=>/^(?:nature de l['’]échantillon\s*:\s*sang|num[ée]ration plaquettaire|intervalle[s]? de r[ée]f[ée]rence(?:\s+ant[ée]riorit[ée]s?)?|ant[ée]riorit[ée]s?|h[ée]matologie|h[ée]mogramme|formule leucocytaire|num[ée]ration formule sanguine|nfs|\(technique [^)]+\)|modification des valeurs de r[ée]f[ée]rence\b.*)$/i.test(s)
-export function parse(text){
+export function parse(text,{contextRows=[]}={}){
  const rows=[],skipped=[]
  let date='',conflict=false
  for(const page of String(text).split('\f')){
@@ -83,7 +86,7 @@ export function parse(text){
    if(/^\d{1,2}[-–/.]\d{1,2}[-–/.]\d{4}$/.test(s))continue // unlabeled historical date: never use as the draw date
    if(!s||/^[| :\-]+$/.test(s)||/^\|?\s*(analyse|paramètre|examen)\s*[|;\t]/i.test(s))continue
    const prior=previous;previous=null
-   if(isHeading(s))continue
+   if(isHeading(s)||/^valid[ée] par\s+.+\s+page\s+\d+\s+(?:sur|\/)\s*\d+$/i.test(s))continue
    if(/^à confirmer \(lectures /i.test(s)){skipped.push(raw);continue}
    const dates=[...s.matchAll(/(?:pr[ée]l[èe]v(?:[ée]s?|ement)|date du bilan)(?: le)?\s*:?\s*(\d{4}-\d\d-\d\d|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})/gi)]
    if(dates.length){for(const d of dates){const valid=vaccineDate(d[1].replace(/^(\d{1,2})-(\d{1,2})-(\d{4})$/,'$1/$2/$3'));if(!valid){skipped.push(raw);continue}if(date&&date!==valid)conflict=true;date=valid}continue}
@@ -164,25 +167,53 @@ export function parse(text){
    if(counted(name,unit)&&unit!=='%')previous=row
   }
  }
- // Check paired percentage and concentration against the printed total.
- // Never infer a replacement measurement from arithmetic; omit a suspect
- // percentage and retain the original line for manual verification.
- const totals=rows.filter(r=>match(r.name,r.unit)?.code==='6690-2'&&r.unit==='G/L')
- if(totals.length===1){
-  const total=Number(totals[0].value.replace(',','.'))
-  if(total>0)for(let i=rows.length-1;i>=0;i--){
-   const r=rows[i]
-   if(!differential(r.name,r.unit)||r.unit!=='%')continue
-   const other=rows.filter(x=>norm(x.name)===norm(r.name)&&x.unit==='G/L')
-   if(other.length!==1)continue
-   const p=Number(r.value.replace(',','.')),count=Number(other[0].value.replace(',','.'))
-   if(Number.isFinite(p)&&Number.isFinite(count)&&Math.abs(p-count/total*100)>Math.max(3,0.12*p)){
-    skipped.push(r.original);rows.splice(i,1)
-    other[0].reviewWarnings=[...(other[0].reviewWarnings||[]),'Pourcentage et concentration discordants : vérifiez le document.']
-   }
+ // Compare percentages only against explicitly read values from the same
+ // draw. Existing verified/edited rows may be supplied by the repair UI.
+ // Without a total, independent paired observations can flag a discordant
+ // ratio, but NEVER generate a new percentage or concentration.
+ const all=[...rows,...contextRows.filter(x=>!rows.some(r=>metricKey(r)===metricKey(x)))]
+ const scalar=r=>/^\d+(?:[.,]\d+)?$/.test(r.value.trim())?Number(r.value.replace(',','.')):NaN
+ const totals=all.filter(r=>match(r.name,r.unit)?.code==='6690-2'&&['G/L','/mm3'].includes(unitKey(r.unit)))
+ const total=totals.length===1?scalar(totals[0])/(unitKey(totals[0].unit)==='/mm3'?1000:1):NaN
+ const paired=all.filter(r=>differential(r.name,r.unit)&&r.unit==='%').flatMap(r=>{
+  const others=all.filter(x=>differential(x.name,x.unit)&&x.unit!=='%'&&norm(x.name)===norm(r.name))
+  if(others.length!==1)return []
+  const p=scalar(r),c=scalar(others[0])/(unitKey(others[0].unit)==='/mm3'?1000:1)
+  return Number.isFinite(p)&&Number.isFinite(c)?[{r,other:others[0],p,c,ratio:p>0?c*100/p:NaN}]:[]
+ })
+ const rejected=new Set()
+ const reject=({r,other},warning)=>{
+  if(!rows.includes(r))return
+  rejected.add(r)
+  skipped.push(r.original)
+  if(rows.includes(other))other.reviewWarnings=[...new Set([...(other.reviewWarnings||[]),warning])]
+ }
+ if(total>0){
+  for(const item of paired)if(Math.abs(item.p-item.c/total*100)>Math.max(3,0.12*item.p))reject(item,'Pourcentage et concentration discordants : vérifiez le document.')
+ }else if(!totals.length){
+  // At least three sufficiently precise independent pairs and a majority
+  // agreeing on the ratio are required to identify an outlier. The ratio is
+  // used only for screening and is never shown or exported as a measurement.
+  const anchors=paired.filter(x=>x.p>=2&&x.c>=0.1&&x.ratio>0)
+  const groups=anchors.map(a=>anchors.filter(b=>Math.abs(a.ratio-b.ratio)<=0.15*Math.max(a.ratio,b.ratio))).sort((a,b)=>b.length-a.length)
+  if(anchors.length>=3&&groups[0].length>=2&&groups[0].length>anchors.length/2){
+   const ratio=groups[0].map(x=>x.ratio).sort((a,b)=>a-b)[Math.floor(groups[0].length/2)]
+   for(const item of paired)if(Math.abs(item.p-item.c/ratio*100)>Math.max(3,0.15*item.p))reject(item,'Pourcentage discordant avec les autres lignes : vérifiez la virgule sur le document.')
   }
  }
- return {rows,skipped,date,conflict}
+ // Disjoint ordinary white-cell categories cannot total far above 100%.
+ // If no individual outlier could be safely isolated, withhold percentages
+ // rather than guess which one is wrong. Counts remain independently read.
+ const standardCodes=new Set(['770-8','713-8','706-2','736-9','5905-5'])
+ const percentages=all.filter(r=>!rejected.has(r)&&r.unit==='%'&&standardCodes.has(match(r.name,r.unit)?.code))
+ if(new Set(percentages.map(metricKey)).size===percentages.length&&percentages.every(r=>Number.isFinite(scalar(r)))&&percentages.reduce((n,r)=>n+scalar(r),0)>101){
+  for(const r of percentages){
+   if(!rows.includes(r))continue
+   const other=paired.find(x=>x.r===r)?.other
+   reject({r,other},'Somme des pourcentages incohérente : vérifiez chaque valeur sur le document.')
+  }
+ }
+ return {rows:rows.filter(r=>!rejected.has(r)),skipped:[...new Set(skipped)],date,conflict}
 }
 // Prefer the actual text of a PDF. OCR can recover missing lines but must not
 // silently replace a parsed result, infer its units, or combine different draws.

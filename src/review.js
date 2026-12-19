@@ -56,3 +56,23 @@ export function mergeReread(current, incoming){
  }
  return {rows,notes:[...new Set(notes)]}
 }
+
+// Reprocessing the residual text is not the same as adding an independent
+// draw. Keep the existing editable row, avoid duplicates, and keep conflicts
+// visible instead of overwriting user-confirmed values.
+export function mergeRepair(current,incoming){
+ const rows=[...current],conflicts=[]
+ const comparable=v=>{
+  const plain=String(v||'').trim().replace(',','.')
+  const n=plain.match(/^(<=|>=|<|>|≤|≥)?\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+))$/)
+  return n?(n[1]||'')+String(Number(n[2])):plain
+ }
+ for(const r of incoming){
+   const existing=rows.filter(x=>sameAnalysis(x,r))
+   if(!existing.length){rows.push(r);continue}
+   if(existing.length===1&&comparable(existing[0].value)===comparable(r.value))continue
+   conflicts.push(r.original)
+   for(const x of existing)rows[rows.indexOf(x)]={...x,rereadConflict:true}
+ }
+ return {rows,conflicts:[...new Set(conflicts)]}
+}

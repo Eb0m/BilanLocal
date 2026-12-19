@@ -96,6 +96,27 @@ export async function readFiles(files,notify,force,vaccine=false){
        lineGroups.get(key).push({x:+p[6],y:+p[7],w:+p[8],h:+p[9],text:p.slice(11).join('\t').trim()})
      }
      const compact=s=>s.replace(/\s/g,'')
+     const comparableText=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9%]/g,'')
+     // Some engines split one visual line into several TSV blocks. Use a
+     // second geometric grouping if the literal OCR line cannot be found.
+     const visualRows=[]
+     for(const word of [...lineGroups.values()].flat().sort((a,b)=>(a.y+a.h/2)-(b.y+b.h/2))){
+       const center=word.y+word.h/2
+       const group=visualRows.find(g=>Math.abs(center-g.center)<=Math.max(3,Math.min(word.h,g.height)*0.45))
+       if(group)group.words.push(word)
+       else visualRows.push({center,height:word.h,words:[word]})
+     }
+     const geometrical=visualRows.map(g=>g.words.sort((a,b)=>a.x-b.x))
+     const locate=line=>{
+       const groups=[...lineGroups.values()]
+       for(const candidates of [groups,geometrical]){
+         const exact=candidates.filter(words=>compact(words.map(w=>w.text).join(' '))===compact(line))
+         if(exact.length===1)return exact[0]
+         const normalized=candidates.filter(words=>comparableText(words.map(w=>w.text).join(' '))===comparableText(line))
+         if(normalized.length===1)return normalized[0]
+       }
+       return undefined
+     }
      const lines=text.split('\n')
      const suspects=before.skipped.filter(s=>/\d\s*%.*soit/i.test(s)).slice(0,12)
      if(suspects.length||rereadGrid){
@@ -105,28 +126,32 @@ export async function readFiles(files,notify,force,vaccine=false){
          for(const line of suspects){
            const index=lines.indexOf(line)
            if(index<0)continue
-           const words=[...lineGroups.values()].find(words=>compact(words.map(w=>w.text).join(' '))===compact(line))
+           const words=locate(line)
            if(!words)continue
            const percent=words.findIndex(w=>w.text.includes('%'))
            if(percent<0)continue
            const numeric=words[percent].text==='%'?percent-1:percent
            if(numeric<0||!/^\d+[.,]?\d*%?$/.test(words[numeric].text))continue
            const selected=words.slice(numeric,percent+1)
-           const x=Math.max(0,Math.min(...selected.map(w=>w.x))-8),y=Math.max(0,Math.min(...selected.map(w=>w.y))-8)
-           const right=Math.min(canvas.width,Math.max(...selected.map(w=>w.x+w.w))+8),bottom=Math.min(canvas.height,Math.max(...selected.map(w=>w.y+w.h))+8)
-           const crop=document.createElement('canvas'),scale=Math.min(4,Math.max(1.5,110/(bottom-y)))
-           crop.width=Math.ceil((right-x)*scale);crop.height=Math.ceil((bottom-y)*scale)
+           const padding=Math.max(8,Math.round(words[numeric].h*.5))
+           const x=Math.max(0,Math.min(...selected.map(w=>w.x))-padding,words[numeric-1]?words[numeric-1].x+words[numeric-1].w+2:0),y=Math.max(0,Math.min(...selected.map(w=>w.y))-padding)
+           const right=Math.min(canvas.width,Math.max(...selected.map(w=>w.x+w.w))+padding,words[percent+1]?words[percent+1].x-2:canvas.width),bottom=Math.min(canvas.height,Math.max(...selected.map(w=>w.y+w.h))+padding)
+           if(right<=x||bottom<=y)continue
+           const crop=document.createElement('canvas')
            try{
-             crop.getContext('2d').drawImage(canvas,x,y,right-x,bottom-y,0,0,crop.width,crop.height)
-             const reread=(await worker.recognize(crop)).data.text.replace(/\s/g,'')
-             if(!/^\d{1,3}(?:[.,]\d+)?%$/.test(reread))continue
-             const actual=reread.slice(0,-1)
-             const replacement=line.replace(/(\d+(?:[.,]\d+)?)\s*%(?=\s*[^%]*soit)/i,actual+' %')
-             if(replacement===line)continue
-             const candidate=[...lines];candidate[index]=replacement
-             const prior=parse(lines.join('\n')),next=parse(candidate.join('\n'))
-             const added=next.rows.filter(r=>r.original===replacement&&r.unit==='%'&&!prior.rows.some(x=>metricKey(x)===metricKey(r)))
-             if(added.length===1){lines[index]=replacement;issues.push({key:metricKey(added[0]),message:'Virgule relue localement : vérifiez la valeur sur l’original.'});notes.push('Une seconde lecture optique ciblée a retrouvé un pourcentage. Vérifiez la virgule sur le document.')}
+             for(const scale of [Math.min(4,Math.max(1.5,110/(bottom-y))),Math.min(5,Math.max(2,155/(bottom-y)))]){
+               crop.width=Math.ceil((right-x)*scale);crop.height=Math.ceil((bottom-y)*scale)
+               crop.getContext('2d').drawImage(canvas,x,y,right-x,bottom-y,0,0,crop.width,crop.height)
+               const reread=(await worker.recognize(crop)).data.text.replace(/\s/g,'')
+               if(!/^\d{1,3}(?:[.,]\d+)?%$/.test(reread))continue
+               const actual=reread.slice(0,-1)
+               const replacement=line.replace(/(\d+(?:[.,]\d+)?)\s*%(?=\s*[^%]*soit)/i,actual+' %')
+               if(replacement===line)continue
+               const candidate=[...lines];candidate[index]=replacement
+               const prior=parse(lines.join('\n')),next=parse(candidate.join('\n'))
+               const added=next.rows.filter(r=>r.original===replacement&&r.unit==='%'&&!prior.rows.some(x=>metricKey(x)===metricKey(r)))
+               if(added.length===1){lines[index]=replacement;issues.push({key:metricKey(added[0]),message:'Virgule relue localement : vérifiez la valeur sur l’original.'});notes.push('Une seconde lecture optique ciblée a retrouvé un pourcentage. Vérifiez la virgule sur le document.');break}
+             }
            }finally{crop.width=crop.height=1}
          }
          if(rereadGrid){
@@ -240,7 +265,7 @@ export async function readFiles(files,notify,force,vaccine=false){
        const img=new Image(),url=URL.createObjectURL(file)
        try{
          img.src=url;await img.decode()
-         const c=document.createElement('canvas'),s=Math.min(2,2400/Math.max(img.width,img.height))
+         const c=document.createElement('canvas'),s=Math.min(force?2.5:2,(force?2800:2400)/Math.max(img.width,img.height))
          c.width=img.width*s;c.height=img.height*s
          const ctx=c.getContext('2d')
          ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height)

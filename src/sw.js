@@ -15,6 +15,6 @@ self.addEventListener('fetch',event=>{
  const cached=()=>caches.open(name).then(c=>c.match(path))
  // Navigations read the latest public release online, with a cached fallback offline.
  // A version query also bypasses static caches.
- if(req.mode==='navigate'||url.search)event.respondWith(fetch(req).catch(()=>cached().then(r=>r||Response.error())))
+ if(req.mode==='navigate'||url.search)event.respondWith(fetch(req,{cache:'no-store'}).catch(()=>cached().then(r=>r||Response.error())))
  else event.respondWith(cached().then(r=>r||fetch(req)))
 })

@@ -10,7 +10,7 @@ test('source exacte et pages ambiguës',()=>{
  const [row]=attachSources(rows,pages)
  assert.deepEqual(row.sourceRefs,[1,2])
  assert.ok(analysisFlags(row,[row],pages).includes('Plusieurs pages possibles'))
- assert.ok(analysisFlags(row,[row],pages).some(s=>s.includes('incertaine')))
+ assert.ok(!analysisFlags(row,[row],pages).some(s=>s.includes('incertaine'))) // confidence is page-level
  assert.deepEqual(attachSources(rows,[page('Autre texte')])[0].sourceRefs,[])
  assert.deepEqual(attachSources(rows,[page(line)],[8])[0].sourceRefs,[8])
 })

@@ -90,30 +90,73 @@ function moduleCard(action,title,description,kind,vax){
  const draft=draftIn(vax)
  return `<button class="module-card ${kind}" data-action="${action}"><span class="module-icon">${icon(vax?'vaccination':'laboratory')}</span>
  <span class="module-body"><span class="module-title">${title}</span><span class="module-description">${description}</span>
- <span class="module-link">${draft?'Reprendre mon brouillon':'Commencer'}${icon('right')}</span></span></button>`
+ <span class="module-link">${draft?'Reprendre mon brouillon':vax?'Importer mes vaccins':'Importer mes analyses'}${icon('right')}</span></span></button>`
 }
 function welcome(){
- return `<div class="page-hero"><div><h1>Vos données de santé,<br><em>sur votre appareil.</em></h1><p>Importez vos documents médicaux et ajoutez leurs données à Apple Santé. Sans compte et sans envoi de vos documents à un serveur.</p></div>${intro.match(/<svg[\s\S]*?<\/svg>/)?.[0]||''}</div>
- <div class="module-grid" aria-label="Que souhaitez-vous ajouter ?">
+ return `<section class="launch-hero">
+ <div class="launch-copy"><h1>Vos données dans <em>Apple Santé</em>,<br>en une seule fois.</h1>
+ <p>Photographiez ou importez vos documents médicaux, vérifiez les informations et préparez un ajout groupé à Santé.</p>
+ <div class="launch-privacy">${icon('shield')}<span>100 % du traitement sur votre appareil · Sans compte</span></div></div>
+ <div class="transfer-demo" aria-label="Exemple fictif : un bilan contenant plusieurs résultats devient une seule carte Santé.">
+ <div class="transfer-caption">Un document, plusieurs résultats</div>
+ <div class="transfer-flow">
+ <div class="transfer-paper"><div class="transfer-paper-icon">${icon('file')}</div><strong>Bilan biologique</strong><small>PDF ou photo</small><span class="paper-lines" aria-hidden="true"><i></i><i></i><i></i></span></div>
+ <div class="transfer-direction" aria-hidden="true">${icon('right')}</div>
+ <div class="transfer-card"><div class="transfer-card-head"><span class="transfer-heart" aria-hidden="true">♥</span><strong>Carte Santé</strong></div><div class="transfer-samples"><span>Glycémie${icon('check')}</span><span>Hémoglobine${icon('check')}</span><span>CRP${icon('check')}</span></div><div class="transfer-ready">${icon('plus')} Prête à ajouter</div></div>
+ </div><span class="transfer-demo-note">Illustration d’un import groupé</span></div>
+ </section>
+ <div class="module-grid" aria-label="Choisir le type de document">
  ${moduleCard('home','Analyses','Bilans sanguins, résultats biologiques et examens de laboratoire.','lab-module',false)}
- ${moduleCard('vaccin','Vaccins','Carnets, attestations de vaccination et étiquettes de vaccins.','vax-module',true)}
+ ${moduleCard('vaccin','Vaccins','Carnets, attestations de vaccination et étiquettes.','vax-module',true)}
  </div>
- <div class="home-tip"><span class="module-icon tip-icon">${icon('shield')}</span><div><h3>Traitement local</h3><p>La reconnaissance de texte et la création des cartes fonctionnent sans envoyer vos documents à un serveur.</p></div></div>
- <div class="home-guide"><div><h3>Première utilisation ?</h3><p>Découvrez comment importer, vérifier et ajouter vos données à Santé.</p></div>${btn('help','Ouvrir le guide','secondary','right')}</div>`
+ <div class="start-help"><span>Première utilisation ?</span>${btn('help','Suivre le guide interactif','link','right')}</div>`
+}
+const guideState={topic:'analyses',mode:'file',step:1,value:'9,2',date:'',verified:false,simulated:false}
+const guideModes=[['file','Scan IA locale'],['edit','Saisie manuelle'],['paste','Coller texte / IA']]
+function resetGuideExample(){
+ guideState.value='9,2';guideState.date='';guideState.verified=false;guideState.simulated=false
+}
+const guideVaccine=()=>guideState.topic==='vaccins'
+function guideImport(){
+ const v=guideVaccine(),mode=guideState.mode
+ const text=v?'Choisissez une photo de votre carnet, une attestation ou une étiquette.':'Choisissez le PDF de votre bilan ou photographiez les pages du même prélèvement.'
+ const modes={
+ file:`<div class="guide-preview guide-drop"><span class="stamp">${icon('upload')}</span><strong>${v?'carnet-exemple.pdf':'bilan-exemple.pdf'}</strong><span class="small">PDF · exemple prêt à lire</span><span class="guide-preview-status">${icon('check')} Lecture locale</span></div><p>${text} La lecture optique est automatique.</p>`,
+ edit:`<div class="guide-preview"><span class="small">${v?'Nom du vaccin':'Nom de l’analyse'}</span><div class="guide-field">${v?'Repevax':'Glycémie à jeun'}</div><span class="small">${v?'Date de vaccination':'Résultat · unité'}</span><div class="guide-field">${v?'14/02/2025':'0,92 g/L'}</div></div><p>Recherchez le nom, recopiez les informations du document puis ajoutez chaque ${v?'vaccination':'analyse'} avant de vérifier.</p>`,
+ paste:`<div class="guide-preview guide-text-preview"><span class="small">Texte ou tableau obtenu</span><pre>${v?'Vaccin | Date de vaccination | Lot\nRepevax | 2025-02-14 | AB1234':'Analyse | Résultat | Unité\nGlycémie à jeun | 0,92 | g/L'}</pre></div><p>Copiez les consignes dans votre propre IA ou collez un tableau existant. Une IA en ligne recevrait votre document ; préférez une IA locale.</p>`
+ }
+ return `<div class="guide-step-content"><h2>Choisissez comment importer</h2><p>Essayez l’un des trois modes avec un exemple fictif.</p>
+ <div class="tabs guide-tabs">${guideModes.map(([a,t])=>`<button data-action="guide-mode" data-mode="${a}" class="${mode===a?'active':''}" aria-pressed="${mode===a}">${icon(a)}<span>${t}</span></button>`).join('')}</div>
+ ${modes[mode]}<div class="actions guide-actions">${btn('guide-next','Continuer avec l’exemple','main','right')}</div></div>`
+}
+function guideVerify(){
+ const v=guideVaccine()
+ const sample=v?'<strong>Repevax</strong><span>Date de vaccination : 14/02/2025</span><span>Lot : AB1234</span>':'<strong>Glycémie à jeun</strong><span>Résultat : 0,92 g/L</span>'
+ const exercise=v?'<p>La date de vaccination n’a pas été reconnue. Recopiez-la depuis le document, jamais depuis une date de péremption.</p>':'<p>Dans cet exemple, une erreur s’est glissée dans la valeur. Corrigez le résultat à partir du document original.</p>'
+ const field=v?`<label for="guide-date">Date de vaccination<input id="guide-date" type="date" value="${esc(guideState.date)}" max="${today()}"></label>`:`<label for="guide-value">Résultat (g/L)<input id="guide-value" type="text" inputmode="decimal" value="${esc(guideState.value)}" autocomplete="off"></label>`
+ return `<div class="guide-step-content"><h2>Comparez les informations</h2><p>Le moteur peut mal lire des valeurs ou des dates. Faites le test.</p><div class="guide-comparison">
+ <div class="guide-preview guide-original"><span class="small">${icon('file')} Document original</span>${sample}</div>
+ <div class="guide-preview guide-correction"><span class="small">${icon('edit')} Données à vérifier</span><strong>${v?'Repevax':'Glycémie à jeun'}</strong>${field}${v?'<span class="small">Lot : AB1234</span>':''}</div></div>
+ ${exercise}<label class="check guide-checked"><input type="checkbox" id="guide-verified" ${guideState.verified?'checked':''}>J’ai vérifié les informations de l’exemple.</label>
+ <div id="guide-error" class="guide-error" role="status" aria-live="polite"></div><p class="small">Avec vos propres documents, renseignez aussi l’identité du patient pour préparer la carte.</p>
+ <div class="actions guide-actions">${btn('guide-prev','Précédent','secondary')}${btn('guide-next','Préparer l’exemple','main','right')}</div></div>`
+}
+function guideFinish(){
+ const v=guideVaccine()
+ return `<div class="guide-step-content"><h2>Ajouter à Apple Santé</h2><p>Sur iPhone, touchez le bouton d’ajout de la carte, puis confirmez dans Santé.</p>
+ <div class="guide-preview guide-health"><span class="transfer-heart" aria-hidden="true">♥</span><div><h3>${v?'Vaccination':'Résultat de laboratoire'}</h3><span class="small">Carte de démonstration · aucune donnée réelle</span></div><div class="guide-health-action">${guideState.simulated?'<div class="good">'+icon('check')+'Simulation terminée. Aucune donnée n’a été envoyée à Santé.</div>':btn('guide-simulate','Simuler l’ajout à Santé','main','plus')}</div></div>
+ <p class="small">La carte réelle est signée localement, mais n’est pas un certificat médical. iOS peut refuser l’import. Le partage de la carte et le JSON restent disponibles en secours.</p>
+ <div class="actions guide-actions">${btn('guide-prev','Précédent','secondary')}${btn('guide-start',draftIn(v)?'Reprendre mon brouillon':v?'Ouvrir Vaccins':'Ouvrir Analyses','main','right')}</div></div>`
 }
 function guide(){
- return `<div class="page-heading"><h1>Guide d’utilisation</h1><p>De votre document à Apple Santé, en trois étapes.</p></div>
- <div class="guide-blocks">
- <section class="guide-block"><div class="guide-title"><span class="guide-num">1</span><h2>Importer</h2></div>
- <p>Choisissez le type de document puis le mode d’import qui vous convient.</p>
- <div class="guide-methods">
- <div><span class="guide-method-icon">${icon('file')}</span><h3>Scan IA locale</h3><p>Importez un PDF ou une photo. PDF.js lit le texte et Tesseract reconnaît les caractères des images sur votre appareil. La lecture optique est automatique.</p></div>
- <div><span class="guide-method-icon">${icon('edit')}</span><h3>Saisie manuelle</h3><p>Recherchez le nom d’une analyse ou d’un vaccin, puis complétez les informations indiquées sur votre document.</p></div>
- <div><span class="guide-method-icon">${icon('paste')}</span><h3>Coller texte / IA</h3><p>Copiez les consignes dans votre propre IA, puis collez le tableau obtenu. Privilégiez une IA locale pour ne pas envoyer vos documents à un tiers.</p></div></div>
- <div class="guide-cases"><div><h3>Analyses</h3><p>Importez un seul prélèvement à la fois, même s’il comporte plusieurs pages. Si nécessaire, utilisez « Relire le PDF » à la vérification.</p>${btn('home','Ouvrir Analyses','link','right')}</div><div><h3>Vaccins</h3><p>Importez plusieurs injections en une fois. Une étiquette n’indique pas toujours la date de vaccination : complétez la date réelle, jamais la péremption.</p>${btn('vaccin','Ouvrir Vaccins','link','right')}</div></div></section>
- <section class="guide-block"><div class="guide-title"><span class="guide-num">2</span><h2>Vérifier</h2></div><p>Comparez les informations au document original. Corrigez les valeurs, virgules, unités, dates, lots et doublons. Complétez les lignes manquantes.</p><p>Pour les analyses, une correspondance Santé dépend du nom et de l’unité. L’outil n’interprète pas vos résultats et ne pose pas de diagnostic.</p><p>Renseignez le prénom, le nom et la date de naissance du patient pour préparer la carte Santé.</p></section>
- <section class="guide-block"><div class="guide-title"><span class="guide-num">3</span><h2>Ajouter à Apple Santé</h2></div><p>Confirmez votre vérification et touchez « Ajouter à Apple Santé » sur iPhone. Puis validez dans Santé.</p><p>La carte est signée sur votre appareil, mais elle n’est pas certifiée par un professionnel. iOS peut refuser l’import. Vous pouvez aussi exporter la carte ou le JSON FHIR en secours.</p></section>
- </div>
+ const step=guideState.step
+ return `<div class="page-heading guide-heading"><h1>Guide d’utilisation</h1><p>Apprenez à importer vos données avec un exemple, en trois étapes.</p></div>
+ <section class="panel guide-wizard" aria-label="Parcours interactif">
+ <div class="guide-top"><span class="small">Que souhaitez-vous ajouter ?</span><div class="guide-topic tabs">${[['analyses','Analyses','laboratory'],['vaccins','Vaccins','vaccination']].map(([topic,t,i])=>`<button data-action="guide-topic" data-topic="${topic}" aria-pressed="${guideState.topic===topic}" class="${guideState.topic===topic?'active':''}">${icon(i)}${t}</button>`).join('')}</div></div>
+ <div class="guide-stepper" aria-label="Étapes du guide">${['Importer','Vérifier','Ajouter'].map((t,i)=>`<button data-action="guide-step" data-i="${i+1}" class="${i+1===step?'active':''}" ${i+1===step?'aria-current="step"':''}><b>${i+1}</b><span>${t}</span></button>`).join('<hr>')}</div>
+ <div class="guide-demo-note">${icon('file')}Exemple fictif · aucun ajout réel à Santé</div>
+ ${step===1?guideImport():step===2?guideVerify():guideFinish()}
+ </section>
  <section class="guide-faq"><h2>Questions fréquentes</h2>
  <details><summary>Quelle IA lit mes documents ?</summary><p>Tesseract.js utilise un modèle de reconnaissance optique français embarqué. PDF.js lit le texte natif des PDF. Les deux moteurs fonctionnent dans le navigateur, sans service distant.</p></details>
  <details><summary>Puis-je utiliser BilanLocal hors ligne ?</summary><p>Oui, une fois la page chargée et sa mise en cache terminée. L’ouverture et la vérification d’une carte dans Santé dépendent d’iOS.</p>${btn('install','Installer l’application','link','phone')}</details>
@@ -121,6 +164,20 @@ function guide(){
  <details><summary>Que faire si Santé refuse la carte ?</summary><p>Vérifiez l’identité, les dates et les données, puis essayez le partage de la carte. Certaines cartes personnelles ne sont pas acceptées ; conservez votre export JSON et votre document original.</p></details>
  <details><summary>Comment les intervalles sont-ils lus ?</summary><p>La comparaison se limite aux bornes numériques indiquées dans le document. Ce n’est pas une interprétation médicale.</p></details>
  </section>`
+}
+function guideValid(){
+ return guideState.verified&&(guideVaccine()?guideState.date==='2025-02-14':/^(?:0[,.]92(?:0*)?)$/.test(guideState.value.trim()))
+}
+function guideStep(next){
+ guideState.step=Math.max(1,Math.min(3,next));render(true)
+ $('#page .guide-stepper [aria-current=step]')?.focus({preventScroll:true})
+}
+function guideNext(){
+ if(guideState.step===2&&!guideValid()){
+  $('#guide-error').textContent=guideVaccine()&&guideState.date!=='2025-02-14'?'Recopiez le 14/02/2025 indiqué sur le document.':!guideVaccine()&&!/^(?:0[,.]92(?:0*)?)$/.test(guideState.value.trim())?'Le résultat du document est 0,92 g/L. Corrigez la valeur.':'Cochez la case après avoir vérifié l’exemple.'
+  return
+ }
+ guideStep(guideState.step+1)
 }
 const vaccinePrompt='Transcris uniquement les vaccinations réellement administrées figurant sur ce document, sans interprétation. Fournis un tableau Markdown à cinq colonnes : Vaccin | Date de vaccination | Lot | Dose/rappel | Professionnel. Une injection par ligne, même si le vaccin est identique. Recopie le nom exact, la date réelle d’injection au format AAAA-MM-JJ, le lot et les autres mentions si présentes. Une étiquette seule ne prouve pas une injection : si la date réelle n’est pas écrite, laisse-la vide. Ne confonds jamais date de péremption, fabrication, édition ou rendez-vous avec la date de vaccination. Laisse les autres champs absents vides. N’invente rien, ne retranscris pas l’identité du patient. Ne mets pas le tableau dans un bloc de code.'
 const vaccineFields=(s,required=true)=>`<label>Nom du vaccin${required?' *':''}<input name="name" list="vaccine-names" value="${esc(s.name)}" placeholder="Ex. Repevax" autocomplete="off" spellcheck="false" maxlength="160"></label>
@@ -201,9 +258,9 @@ function advanceVaccines(){
 function render(top=false){
  notice('')
  const isTool=route==='analyses'||route==='vaccins'
- document.querySelectorAll('nav button').forEach(b=>{
+ document.querySelectorAll('nav button,.brand').forEach(b=>{
   const active=routes[b.dataset.action]===route
-  b.classList.toggle('active',active)
+  if(!b.classList.contains('brand'))b.classList.toggle('active',active)
   if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')
  })
  $('#page').hidden=isTool;panel.hidden=!isTool;$('#steps').hidden=!isTool
@@ -217,7 +274,7 @@ function render(top=false){
    $('#page').replaceChildren()
    const vaccine=!!state.vax
    $('#intro').innerHTML=stage===1?(vaccine?intro.replace('Vos analyses','Vos vaccins').replace('Importez votre bilan et ajoutez-le à Santé depuis votre iPhone.','Importez votre carnet de vaccination ou une étiquette de vaccin.'):intro):''
-   const showIntro=stage===1&&method==='file'
+   const showIntro=stage===1
    $('#intro').style.display=showIntro?'':'none'
    $('#steps').style.paddingTop=showIntro?'':'26px'
    $('#steps').innerHTML='<div class="steps">'+['Importer','Vérifier','Ajouter'].map((t,i)=>`<span class="${i+1<=stage?'active':''}" ${i+1===stage?'aria-current="step"':''}><b>${i+1<stage?icon('check'):i+1}</b>${t}</span>`).join('<hr>')+'</div>'
@@ -450,8 +507,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.5 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.5 · Accueil, guide en pleine page et navigation entre sections sans perdre les brouillons.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.6 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -460,6 +517,15 @@ function confirmReset(v=false){
  if(!hasData()){reset(v);return}
  show('Effacer le brouillon ?',`<p>Cette action supprime les informations en cours et leur éventuelle sauvegarde locale. Vos téléchargements restent intacts.</p><div class="actions">${btn('close','Annuler','secondary')}${btn(v?'newVax':'new','Effacer et continuer','main')}</div>`)
 }
+$('#page').addEventListener('input',e=>{
+ const id=e.target.id
+ if(id==='guide-value'){guideState.value=e.target.value;guideState.verified=false;guideState.simulated=false}
+ else if(id==='guide-date'){guideState.date=e.target.value;guideState.verified=false;guideState.simulated=false}
+ else if(id==='guide-verified'){guideState.verified=e.target.checked;guideState.simulated=false}
+ else return
+ if(id!=='guide-verified'&&$('#guide-verified'))$('#guide-verified').checked=false
+ if($('#guide-error'))$('#guide-error').textContent=''
+})
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button[data-action]')
  if(!b)return
@@ -470,6 +536,18 @@ document.addEventListener('click',async e=>{
  switch(action){
  case 'accueil':case 'home':case 'vaccin':case 'help':
   if(route===routes[action]&&(route==='analyses'||route==='vaccins')&&stage!==1){stage=1;render(true)}else navigate(routes[action]);break
+ case 'guide-topic':if(guideState.topic!==b.dataset.topic){guideState.topic=b.dataset.topic;resetGuideExample();guideState.step=1;render();$('#page [data-topic="'+guideState.topic+'"]')?.focus({preventScroll:true})}break
+ case 'guide-mode':if(guideState.mode!==b.dataset.mode){guideState.mode=b.dataset.mode;resetGuideExample();render();$('#page [data-mode="'+guideState.mode+'"]')?.focus({preventScroll:true})}break
+ case 'guide-step':guideStep(i);break
+ case 'guide-next':guideNext();break
+ case 'guide-prev':guideStep(guideState.step-1);break
+ case 'guide-simulate':if(!guideValid()){guideStep(2);$('#guide-error').textContent='Vérifiez d’abord les informations de l’exemple.'}else{guideState.simulated=true;render();}break
+ case 'guide-start':{
+  const v=guideVaccine(),draft=draftIn(v),mode=guideState.mode
+  navigate(v?'vaccins':'analyses')
+  if(!draft){stage=1;method=mode;render(true)}
+  break
+ }
  case 'reset':confirmReset(!!state.vax);break
  case 'new':case 'newVax':dialog.close();reset(action==='newVax');break
  case 'paste':case 'edit':case 'file':method=action;render();break

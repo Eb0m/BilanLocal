@@ -49,7 +49,7 @@ export function parseVaccinations(text){
     flush()
     const dateIndex=table?table.findIndex(c=>/^(?:date de vaccination|date d injection|date d administration|date de l injection)$/.test(c)):-1
     const pick=re=>{const i=table?.findIndex(c=>re.test(c));return i>=0?clean(cols[i]):''}
-    if(cols[0]&&!expiry.test(cols[0])){
+    if(cols[0]&&!expiry.test(cols[0])&&!(table&&cols.length>table.length&&cols.slice(table.length).some(Boolean))){
      const d=dateIndex>=0&&!expiry.test(cols[dateIndex]??'')?vaccineDate(cols[dateIndex]):''
      shots.push({...blankShot(),name:cols[0],date:d,lot:table?pick(/^(?:lot|numero de lot|n de lot)$/):clean(cols[2]),dose:table?pick(/^(?:dose|dose rappel|rappel)$/):clean(cols[3]),provider:table?pick(/^(?:professionnel|vaccinateur|professionnel de sante)$/):clean(cols[4]),original:raw})
     }else skipped.push(raw)
@@ -76,7 +76,7 @@ export function parseVaccinations(text){
    if(active){
     active.lines.push(raw);ds.forEach(d=>active.dates.add(d))
     const lot=line.match(/\b(?:n[°o]\s*(?:de\s*)?)?lot\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{1,39})\b/i)
-    if(lot&&/\d/.test(lot[1])){if(active.shot.lot&&active.shot.lot!==lot[1])active.shot.lot='';else active.shot.lot=lot[1]}
+    if(lot&&/\d/.test(lot[1])&&!active.lotConflict){if(active.shot.lot&&active.shot.lot!==lot[1]){active.shot.lot='';active.lotConflict=true}else active.shot.lot=lot[1]}
     const dose=line.match(/^(?:dose|rappel)\s*:\s*(.+)$/i),provider=line.match(/^(?:vaccinateur|professionnel(?: de sant[ée])?)\s*:\s*(.+)$/i)
     if(dose)active.shot.dose=clean(dose[1]);if(provider)active.shot.provider=clean(provider[1])
    }else if(ds.length){

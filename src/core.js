@@ -1,4 +1,4 @@
-import {matchVaccine} from './vaccines.js'
+import {matchVaccine,vaccineDate} from './vaccines.js'
 import {catalog} from './catalog.js'
 import {deflateSync} from 'fflate'
 export const norm=s=>s.toLowerCase().replace(/œ/g,'oe').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9%]+/g,' ').trim()
@@ -24,12 +24,14 @@ export function parse(text){
  for(let raw of text.split(/\r?\n/)){
    let s=raw.replace(/[*_]/g,'').replace(/\u00a0/g,' ').trim()
    if(!s||/^[| :\-]+$/.test(s)||/^\|?\s*(analyse|paramètre|examen)\s*[|;\t]/i.test(s))continue
-   const d=s.match(/(?:pr[ée]l[èe]v(?:[ée]|ement)|date du bilan)(?: le)?\s*:?\s*(\d{4}-\d\d-\d\d|\d\d[/.]\d\d[/.]\d{4})/i)
-   if(d){const prev=date;date=d[1].includes('-')?d[1]:d[1].split(/[/.]/).reverse().join('-');if(prev&&prev!==date)conflict=true;continue}
+   const dates=[...s.matchAll(/(?:pr[ée]l[èe]v(?:[ée]|ement)|date du bilan)(?: le)?\s*:?\s*(\d{4}-\d\d-\d\d|\d{1,2}[/.]\d{1,2}[/.]\d{4})/gi)]
+   if(dates.length){for(const d of dates){const valid=vaccineDate(d[1]);if(!valid){skipped.push(raw);continue}if(date&&date!==valid)conflict=true;date=valid}continue}
    if(/^(?:date de naissance|sexe|nom|patient)\s*:/i.test(s))continue
    let name,value,unit,ref
    if(/[|;\t]/.test(s)){
-     ;[name,value,unit,ref]=s.replace(/^\||\|$/g,'').split(/\s*[|;\t]\s*/).map(v=>v.trim())
+     const columns=s.replace(/^\||\|$/g,'').split(/\s*[|;\t]\s*/).map(v=>v.trim())
+     if(columns.length>4&&columns.slice(4).some(Boolean)){skipped.push(raw);continue}
+     ;[name,value,unit,ref]=columns
      if(!unit&&qualitative.test(value))unit='—'
    }else{
      let hit=s.replace(/\.{2,}/g,' ').match(/^(.+?)\s*:?\s+([<>≤≥]=?\s*[-+]?\d+(?:[.,]\d+)?|[-+]?\d+(?:[.,]\d+)?)\s*([a-zA-Zµμ%/][\wµμ%.\/³²,]*)\s*(.*)$/)
@@ -75,7 +77,7 @@ export function combinePageReadings(native,optical,{force=false}={}){
  }
  const date=a.date||b.date
  const withDate=(text,parsed)=>date&&!parsed.date?dateLine(date)+'\n'+text:text
- if(force&&b.rows.length&&b.rows.length>=a.rows.length)return {text:withDate(optical,b),notes:['Nouvelle lecture optique : vérifiez toutes les valeurs par rapport au document original.']}
+ if(force)notes.push('Nouvelle lecture optique : le texte PDF reconnu est privilégié en cas de divergence.')
  if(!a.rows.length){
    if(b.rows.length)return {text:withDate(optical,b),notes:['Lecture optique automatique utilisée : vérifiez les valeurs reconnues.']}
    return {text:withDate(native.trim()?native:optical,native.trim()?a:b),notes:['Aucune analyse reconnue sur une page. Vérifiez les lignes non importées.']}

@@ -1,10 +1,12 @@
 import {catalog} from './catalog.js'
 import {norm,match,parse,isValid,reference,bundle,card,healthLink,hasHealthIdentity} from './core.js'
-import {readFiles} from './read.js'
+import {readFiles,previewPage} from './read.js'
+import {attachSources,analysisFlags,vaccineFlags,analysisKey,mergeReread} from './review.js'
 import {vaccines,matchVaccine,vnorm,blankShot,vaccineDate,parseVaccinations} from './vaccines.js'
 const $=s=>document.querySelector(s),panel=$('#panel'),dialog=$('#modal')
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
 const paths={
+ camera:'M3 7h4l2-3h6l2 3h4v13H3Zm9 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
  laboratory:'M9 3h6m-5 0v7l-6 8a2 2 0 0 0 1.6 3.2h12.8A2 2 0 0 0 20 18l-6-8V3M7 15h10m-5-2v.1m3 5v.1',
  vaccination:'M16 3l5 5M19 5l-4 4m-2-2 4 4-9 9H4v-4l9-9ZM4 20l-2 2M8 12l4 4m-1-7 4 4',
  shield:'M12 2 3.5 5.5V11Q4 18 12 22q8-4 8.5-11V5.5Z M8.5 11.5l2.5 2.6 5-5',
@@ -26,12 +28,13 @@ const input=(k,t,v,ph='',type='text')=>`<label>${t}<input name="${k}" type="${ty
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)
 const empty=()=>({person:{name:'',family:'',given:'',gender:'',birth:''},date:'',rows:[],vax:null})
 const key='BilanLocal.v1',vaxKey='BilanLocal.vax.v1'
-let prepared=null,readingNotes=[],replayFiles=[]
+let prepared=null,readingNotes=[],replayFiles=[],sourcePages=[],activeSource=0
 const freshEntry=()=>({query:'',index:null,name:'',value:'',unit:'',ref:''})
 let entry=freshEntry(),vEntry=blankShot()
 let state=empty(),stage=1,method='file',raw='',missed=[],busy=false,remember=false,identity=false,offline=location.protocol==='file:',demo=false
 const intro=$('#intro').innerHTML
-const show=(title,html)=>{$('#modalTitle').textContent=title;$('#body').innerHTML=html;if(!dialog.open)dialog.showModal();dialog.scrollTop=0}
+const clearPreviews=root=>root.querySelectorAll('[data-preview-url]').forEach(el=>{URL.revokeObjectURL(el.dataset.previewUrl);delete el.dataset.previewUrl})
+const show=(title,html)=>{clearPreviews(dialog);dialog.classList.remove('source-modal');$('#modalTitle').textContent=title;$('#body').innerHTML=html;if(!dialog.open)dialog.showModal();dialog.scrollTop=0}
 const notice=(s,success=false)=>{$('#notice').innerHTML=s?`<div class="${success?'good':'warn'}">${esc(s)}</div>`:''}
 const alertUser=s=>show('À vérifier',`<p>${esc(s)}</p>`+btn('close','Corriger','main'))
 function save(){
@@ -45,13 +48,13 @@ function reset(vax=!!state.vax){restore(initial(vax));save();render(true)}
 const freshVEntry=()=>blankShot()
 const vaccinesCount=()=>state.vax?.shots.length||0
 const hasData=()=>state.rows.length||vaccinesCount()||Object.values(state.person).some(Boolean)||state.date||raw||remember||entry.index!==null||entry.query||Object.values(vEntry).some(Boolean)
-function capture(){return {state,stage,method,raw,missed,readingNotes,replayFiles,entry,vEntry,remember,identity,demo}}
+function capture(){return {state,stage,method,raw,missed,readingNotes,replayFiles,sourcePages,activeSource,entry,vEntry,remember,identity,demo}}
 const sessions={}
 function initial(vax=false){
  const state=empty();if(vax)state.vax={shots:[]}
- return {state,stage:1,method:'file',raw:'',missed:[],readingNotes:[],replayFiles:[],entry:freshEntry(),vEntry:freshVEntry(),remember:false,identity:false,demo:false}
+ return {state,stage:1,method:'file',raw:'',missed:[],readingNotes:[],replayFiles:[],sourcePages:[],activeSource:0,entry:freshEntry(),vEntry:freshVEntry(),remember:false,identity:false,demo:false}
 }
-function restore(s){({state,stage,method,raw,missed,readingNotes,replayFiles,entry,vEntry,remember,identity,demo}=s);prepared=null}
+function restore(s){({state,stage,method,raw,missed,readingNotes,replayFiles,sourcePages,activeSource,entry,vEntry,remember,identity,demo}=s);prepared=null}
 function activateMode(vax){
  const current=state.vax?'vaccins':'analyses',next=vax?'vaccins':'analyses'
  if(current===next)return
@@ -166,6 +169,7 @@ function guide(){
  <details><summary>Quelle IA lit mes documents ?</summary><p>Tesseract.js utilise un modèle de reconnaissance optique français embarqué. PDF.js lit le texte natif des PDF. Les deux moteurs fonctionnent dans le navigateur, sans service distant.</p></details>
  <details><summary>Puis-je utiliser BilanLocal hors ligne ?</summary><p>Oui, une fois la page chargée et sa mise en cache terminée. L’ouverture et la vérification d’une carte dans Santé dépendent d’iOS.</p>${btn('install','Installer l’application','link','phone')}</details>
  <details><summary>Mes brouillons sont-ils conservés ?</summary><p>Vous pouvez naviguer entre les sections sans perdre vos brouillons en cours. Par défaut, ils restent uniquement en mémoire pendant la session. Pour les retrouver après avoir fermé l’application, activez la mémoire du navigateur lors de la vérification.</p></details>
+ <details><summary>Comment vérifier les informations reconnues ?</summary><p>Après un scan, affichez le document original sur la page de vérification ou touchez « Voir l’original » près d’une ligne. Les mentions orange signalent des points à vérifier en priorité, mais ne garantissent pas l’exactitude des autres lignes. La relecture d’un PDF conserve vos corrections.</p></details>
  <details><summary>Que faire si Santé refuse la carte ?</summary><p>Vérifiez l’identité, les dates et les données, puis essayez le partage de la carte. Certaines cartes personnelles ne sont pas acceptées ; conservez votre export JSON et votre document original.</p></details>
  <details><summary>Comment les intervalles sont-ils lus ?</summary><p>La comparaison se limite aux bornes numériques indiquées dans le document. Ce n’est pas une interprétation médicale.</p></details>
  </section>`
@@ -202,12 +206,13 @@ function startVaccines(){
  <button type="button" class="hint hint-button" data-action="${method==='file'?'ocrInfo':'privacy'}" aria-haspopup="dialog">${icon('shield')}<span>Vos vaccins restent sur cet appareil.</span></button>`
  const area=$('#method')
  if(method==='file'){
-  area.innerHTML=`<div class="drop" id="drop"><div class="stamp">${icon('upload')}</div><h2>Importez vos vaccins</h2><p>Carnet, certificat ou étiquette de vaccin</p><p class="small">PDF, JPG ou PNG · 35 Mo par fichier</p>${btn('browse','Choisir un fichier','main')}<input type="file" id="file" accept=".pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden></div>`
+  area.innerHTML=`<div class="drop" id="drop"><div class="stamp">${icon('upload')}</div><h2>Importez vos vaccins</h2><p>Carnet, certificat ou étiquette de vaccin</p><p class="small">PDF, JPG ou PNG · 35 Mo par fichier</p>${btn('browse','Choisir un fichier','main')}<input type="file" id="file" accept=".pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden><input type="file" id="camera-file" accept="image/*" capture="environment" hidden><button data-action="camera" class="link camera-action">${icon('camera')} Prendre une photo</button></div>`
   const drop=$('#drop')
   drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')}
   drop.ondragleave=()=>drop.classList.remove('over')
   drop.ondrop=e=>{e.preventDefault();process(e.dataTransfer.files)}
   $('#file').onchange=e=>process(e.target.files)
+  $('#camera-file').onchange=e=>process(e.target.files)
  }else if(method==='edit'){
   area.innerHTML=`<div class="stack"><div><h2>Saisir une vaccination</h2><p>Recopiez le nom et la date réelle de l’injection. Le reste est facultatif.</p></div>
   ${vaccinesCount()?'<div class="manual-progress"><strong>'+vaccinesCount()+' vaccination(s) ajoutée(s)</strong>'+btn('return','Vérifier mes vaccins','main','right')+'</div>':''}
@@ -224,10 +229,10 @@ function startVaccines(){
   $('#raw').oninput=e=>{raw=e.target.value}
  }
 }
-function ingestVaccines(){
+function ingestVaccines(pages=[]){
  const parsed=parseVaccinations(raw)
- if(!parsed.shots.length){method='paste';render();alertUser('Aucun vaccin reconnu automatiquement. Le texte lu est conservé : vérifiez-le ou passez à la saisie manuelle.');return}
- state.vax.shots.push(...parsed.shots);missed.push(...parsed.skipped);raw='';stage=2;save();render(true)
+ if(!parsed.shots.length){if(!vaccinesCount()){sourcePages.push(...pages)}method='paste';render();alertUser('Aucun vaccin reconnu automatiquement. Le texte lu est conservé : vérifiez-le ou passez à la saisie manuelle.');return}
+ state.vax.shots.push(...attachSources(parsed.shots,pages,sourcePages.length));sourcePages.push(...pages);missed.push(...parsed.skipped);raw='';stage=2;save();render(true)
 }
 function validateShot(s){
  if(!s.name.trim())return 'Indiquez le nom exact du vaccin.'
@@ -240,17 +245,79 @@ function addVaccine(){
  if(state.vax.shots.some(x=>vnorm(x.name)===vnorm(s.name)&&x.date===s.date))return alertUser('Ce vaccin existe déjà à cette date. Vérifiez la vaccination en cours.')
  state.vax.shots.push(s);vEntry=freshVEntry();save();render();notice('Vaccination ajoutée. Vous pouvez en ajouter une autre ou vérifier vos vaccins.',true)
 }
+const currentRows=()=>state.vax?state.vax.shots:state.rows
+const flagsFor=(row,counts)=>state.vax?vaccineFlags(row,currentRows(),sourcePages,today(),state.person.birth):analysisFlags(row,currentRows(),sourcePages,counts)
+function allFlags(){
+ const rows=currentRows(),counts=new Map()
+ if(!state.vax)for(const r of rows){const k=analysisKey(r);counts.set(k,(counts.get(k)||0)+1)}
+ return new Map(rows.map(r=>[r,flagsFor(r,counts)]))
+}
+const sourceLink=(row,i)=>Array.isArray(row.sourceRefs)&&row.sourceRefs.some(n=>sourcePages[n])?'<button data-action="rowSource" data-i="'+i+'" class="link source-link">'+icon('file')+'Voir l’original</button>':''
+const sourceLabel=(p,i)=>'Document '+([...new Set(sourcePages.map(q=>q.file))].indexOf(p.file)+1)+' · page '+p.page+(p.total>1?' / '+p.total:'')+' · '+p.file.name
+function viewer(index=activeSource,modal=false){
+ if(!sourcePages.length)return ''
+ index=Math.max(0,Math.min(index,sourcePages.length-1))
+ return `<div class="source-viewer" data-source-index="${index}"><div class="line source-actions">${modal?btn('zoomImage','Zoom +','secondary','plus'):btn('zoomSource','Agrandir','link','file')}</div>
+ ${sourcePages.length>1?`<label class="small">Page à afficher<select class="source-select" aria-label="Page à afficher">${sourcePages.map((p,i)=>opt(String(i),sourceLabel(p,i),String(index))).join('')}</select></label>`:''}
+ <div class="source-frame" aria-live="polite"><p class="small">Préparation de l’aperçu local…</p></div><p class="small source-caption"></p>
+ <div class="source-local small">${icon('shield')}Aperçu local · non sauvegardé</div></div>`
+}
+function sourcePanel(){return sourcePages.length?`<details class="source-panel" open><summary>${icon('file')} Document original · ${sourcePages.length} page(s)</summary>${viewer()}</details>`:''}
+async function loadPreview(root,index){
+ const frame=root?.querySelector('.source-frame'),caption=root?.querySelector('.source-caption'),source=sourcePages[index]
+ if(!frame||!source)return
+ clearPreviews(root);root.dataset.sourceIndex=String(index)
+ const token=String(Number(root.dataset.previewToken||0)+1);root.dataset.previewToken=token
+ frame.innerHTML='<p class="small">Préparation de l’aperçu local…</p>'
+ caption.textContent=sourceLabel(source,index)
+ try{
+  const blob=await previewPage(source)
+  if(!root.isConnected||root.dataset.previewToken!==token||root.closest('dialog')&&!dialog.open)return
+  const url=URL.createObjectURL(blob)
+  const img=new Image();img.alt='Aperçu de la page originale';img.src=url;img.dataset.previewUrl=url
+  frame.replaceChildren(img)
+ }catch{if(root.isConnected&&root.dataset.previewToken===token)frame.innerHTML='<p class="warn">Aperçu indisponible sur ce navigateur. Comparez avec votre fichier d’origine.</p>'}
+}
+function mountSource(){
+ const root=panel.querySelector('.source-viewer')
+ if(root)loadPreview(root,Number(root.dataset.sourceIndex))
+ refreshFlags()
+}
+function refreshFlags(){
+ const el=$('#attention-count');if(!el)return
+ const rows=currentRows(),flags=allFlags(),count=rows.filter(r=>flags.get(r).length).length
+ if(el)el.textContent=count?count+' ligne(s) à contrôler en priorité':'Aucun point particulier détecté · vérifiez chaque ligne'
+ panel.querySelectorAll('[data-review-flags]').forEach(el=>{
+  const r=rows[Number(el.dataset.reviewFlags)];if(!r)return
+  const list=flags.get(r);el.innerHTML=list.map(f=>'<span class="review-flag">'+esc(f)+'</span>').join('');el.closest('.record,.vax-record')?.classList.toggle('needs-attention',!!list.length)
+ })
+}
+function sourceModal(index,row=null){
+ if(!sourcePages[index])return
+ const text=row?(state.vax?[row.name,row.date||'Date manquante',row.lot?'Lot '+row.lot:''].filter(Boolean).join(' · '):[row.name,row.value,row.unit,row.ref?'Réf. '+row.ref:''].filter(Boolean).join(' · ')):''
+ show('Comparer au document original',(row?`<div class="source-reading"><strong>Donnée saisie</strong><p>${esc(text)}</p>${row.sourceRefs?.length>1?'<p class="small">Plusieurs pages contiennent cette ligne. Sélectionnez la bonne page.</p>':''}</div>`:'')+viewer(index,true))
+ dialog.classList.add('source-modal')
+ loadPreview(dialog.querySelector('.source-viewer'),index)
+}
+dialog.addEventListener('close',()=>{clearPreviews(dialog);dialog.classList.remove('source-modal');dialog.querySelectorAll('.source-frame').forEach(el=>el.replaceChildren())})
+document.addEventListener('change',e=>{
+ if(!e.target.matches('.source-select'))return
+ const root=e.target.closest('.source-viewer'),i=Number(e.target.value)
+ if(!root.closest('dialog'))activeSource=i
+ loadPreview(root,i)
+})
 function reviewVaccines(){
  panel.innerHTML=`<div class="stack"><div class="line"><h2>Vérifier mes vaccins</h2>${btn('reset','Effacer','danger','trash')}</div>
  <div class="review-summary"><strong>${vaccinesCount()} vaccination(s) à vérifier</strong><span>${state.vax.shots.filter(s=>!s.date).length} date(s) à compléter</span></div>
  <div class="warn">Vérifiez chaque injection avec le carnet original. Une étiquette ne prouve pas que le vaccin a été administré. Les dates de péremption ne doivent jamais être utilisées comme dates de vaccination.</div>
  ${readingNotes.length?'<details><summary>Points à vérifier après la lecture ('+readingNotes.length+')</summary><ul>'+readingNotes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul></details>':''}
  ${missed.length?'<details><summary>Texte non associé à un vaccin</summary><pre class="vax-original">'+esc(missed.join('\n'))+'</pre></details>':''}
- ${vaxList()}<div class="list">${state.vax.shots.map((s,i)=>`<div class="entry-card stack vax-record" data-shot="${i}"><div class="line"><strong>Vaccination ${i+1}</strong><button data-action="vax-remove" data-i="${i}" class="icon danger" aria-label="Retirer cette vaccination">${icon('trash')}</button></div>${vaccineFields(s)}${s.original?'<details><summary>Texte lu sur le document</summary><pre class="vax-original">'+esc(s.original)+'</pre></details>':''}</div>`).join('')}</div>
+ ${vaxList()}<div class="line attention-bar"><span id="attention-count" class="small"></span><div class="row">${btn('attention','Priorité','link')}${btn('chrono','Par date','link')}</div></div><div class="verification-layout ${sourcePages.length?'with-source':''}">${sourcePanel()}<div class="list">${state.vax.shots.map((s,i)=>`<div class="entry-card stack vax-record" data-shot="${i}"><div class="line"><strong>Vaccination ${i+1}</strong><button data-action="vax-remove" data-i="${i}" class="icon danger" aria-label="Retirer cette vaccination">${icon('trash')}</button></div><div class="review-flags" data-review-flags="${i}"></div>${vaccineFields(s)}${sourceLink(s,i)}${s.original?'<details><summary>Texte lu sur le document</summary><pre class="vax-original">'+esc(s.original)+'</pre></details>':''}</div>`).join('')}</div></div>
  <div class="line">${btn('vax-more','Ajouter une vaccination','secondary','plus')}</div>
  ${profile()}${controls()}
  <label class="check"><input id="verified" type="checkbox">J’ai vérifié le nom et la date réelle de chaque injection avec mon document original.</label>
  <div class="actions">${btn('next','Préparer l’ajout à Santé','main','right')}</div></div>`
+ mountSource()
 }
 function advanceVaccines(){
  if(!vaccinesCount())return alertUser('Ajoutez au moins une vaccination.')
@@ -261,6 +328,7 @@ function advanceVaccines(){
  stage=3;save();render(true)
 }
 function render(top=false){
+ clearPreviews(panel)
  notice('')
  const isTool=route==='analyses'||route==='vaccins'
  document.querySelectorAll('nav button,.brand').forEach(b=>{
@@ -295,12 +363,13 @@ function start(){
  <button type="button" class="hint hint-button" data-action="${method==='file'?'ocrInfo':'privacy'}" aria-haspopup="dialog" aria-label="Vos analyses restent sur cet appareil. En savoir plus.">${icon('shield')}<span>Vos analyses restent sur cet appareil.</span></button>`
  const area=$('#method')
  if(method==='file'){
-  area.innerHTML=`<div class="drop" id="drop"><div class="stamp">${icon('upload')}</div><h2>Importez votre bilan</h2><p>PDF, JPG ou PNG · 35 Mo par fichier</p>${btn('browse','Choisir un fichier','main')}<input type="file" id="file" accept=".pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden></div>`
+  area.innerHTML=`<div class="drop" id="drop"><div class="stamp">${icon('upload')}</div><h2>Importez votre bilan</h2><p>PDF, JPG ou PNG · 35 Mo par fichier</p>${btn('browse','Choisir un fichier','main')}<input type="file" id="file" accept=".pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden><input type="file" id="camera-file" accept="image/*" capture="environment" hidden><button data-action="camera" class="link camera-action">${icon('camera')} Prendre une photo</button></div>`
   const drop=$('#drop')
   drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')}
   drop.ondragleave=()=>drop.classList.remove('over')
   drop.ondrop=e=>{e.preventDefault();process(e.dataTransfer.files)}
   $('#file').onchange=e=>process(e.target.files)
+  $('#camera-file').onchange=e=>process(e.target.files)
  }else if(method==='edit'){
   manual(area)
  }else{
@@ -343,39 +412,51 @@ function addManual(){
  if(state.rows.some(x=>norm(x.name)===norm(r.name)&&x.unit===r.unit))return alertUser('Cette analyse avec la même unité est déjà dans votre bilan. Modifiez la ligne existante lors de la vérification.')
  state.rows.push(r);entry=freshEntry();save();render();notice('Analyse ajoutée. Vous pouvez en ajouter une autre ou vérifier votre bilan.',true)
 }
-function ingest(){
+function ingest(pages=[]){
  const result=parse(raw)
  if(result.conflict){method='paste';render();alertUser('Plusieurs dates de prélèvement détectées. Séparez les bilans avant de poursuivre.');return}
- if(!result.rows.length){method='paste';render();alertUser('Aucune ligne reconnue. Corrigez le texte en séparant les colonnes par des points-virgules ou passez à la saisie manuelle.');return}
- if(state.date&&result.date&&result.date!==state.date){alertUser('La date diffère de celle du bilan en cours. Exportez chaque prélèvement séparément.');return}
+ if(!result.rows.length){if(!state.rows.length)sourcePages.push(...pages);method='paste';render();alertUser('Aucune ligne reconnue. Corrigez le texte en séparant les colonnes par des points-virgules ou passez à la saisie manuelle.');return}
+ if(state.date&&result.date&&result.date!==state.date){method='paste';render();alertUser('La date diffère de celle du bilan en cours. Exportez chaque prélèvement séparément.');return}
+ const newFiles=[...new Set(pages.map(p=>p.file))]
+ const missingFileDate=newFiles.some(f=>!parse(pages.filter(p=>p.file===f).map(p=>p.text).join('\n')).date)
+ if(pages.length&&((state.rows.length&&(!result.date||!state.date))||newFiles.length>1&&missingFileDate)){
+  if(!window.confirm('Certaines dates de prélèvement manquent. Confirmez que tous les documents appartiennent au même prélèvement. Si ce n’est pas le cas, importez-les séparément.')){method='paste';render();return}
+ }
  if(result.date)state.date=result.date
- state.rows.push(...result.rows);missed.push(...result.skipped);raw=''
+ state.rows.push(...attachSources(result.rows,pages,sourcePages.length));sourcePages.push(...pages);missed.push(...result.skipped);raw=''
  stage=2;save();render(true)
 }
 async function process(files,{retry=false}={}){
  if(!files.length||busy)return
  if(demo)return alertUser('Effacez l’exemple fictif avant d’importer votre document.')
  const batch=[...files],allowReplay=!state.rows.length&&!state.vax
- busy=true;panel.innerHTML='<div class="drop"><h2 id="progress">Lecture automatique…</h2><progress></progress><p>Le document est lu directement sur cet appareil. Gardez cet onglet ouvert.</p></div>'
+ busy=true;clearPreviews(panel);panel.innerHTML='<div class="drop"><h2 id="progress">Lecture automatique…</h2><progress></progress><p>Le document est lu directement sur cet appareil. Gardez cet onglet ouvert.</p></div>'
  try{
    const result=await readFiles(batch,s=>$('#progress').textContent=s,retry,!!state.vax)
-   if(state.vax){readingNotes.push(...result.notes);raw=result.text;ingestVaccines();return}
+   if(state.vax){readingNotes.push(...result.notes);raw=result.text;ingestVaccines(result.pages);return}
    if(retry){
      const parsed=parse(result.text)
      if(parsed.conflict||!parsed.rows.length){render();return alertUser('La seconde lecture n’a pas donné de bilan exploitable. Les résultats actuels ont été conservés.')}
-     if(parsed.rows.length<state.rows.length){render();return alertUser('La seconde lecture a reconnu moins de résultats. Votre bilan actuel a été conservé. Corrigez les lignes manquantes à la main.')}
      if(parsed.date&&state.date&&parsed.date!==state.date){render();return alertUser('La nouvelle lecture indique une autre date. Votre bilan actuel est conservé. Vérifiez le document.')}
-     state.rows=parsed.rows;missed=parsed.skipped
-     if(parsed.date)state.date=parsed.date
-     readingNotes=result.notes;raw='';stage=2;save();render(true)
-     notice('Nouvelle lecture terminée. Vérifiez les résultats avant l’ajout.',true)
+     const pageIds=result.pages.map(p=>{
+       const i=sourcePages.findIndex(q=>q.file===p.file&&q.page===p.page)
+       if(i<0){sourcePages.push(p);return sourcePages.length-1}
+       const previous=sourcePages[i],scores=[previous.confidence,p.confidence].filter(Number.isFinite)
+       sourcePages[i]={...previous,notes:[...new Set([...previous.notes,...p.notes])],confidence:scores.length?Math.min(...scores):null}
+       return i
+     })
+     const incoming=attachSources(parsed.rows,result.pages,pageIds),merged=mergeReread(state.rows,incoming)
+     state.rows=merged.rows;missed=[...new Set([...missed,...parsed.skipped])]
+     if(parsed.date&&!state.date)state.date=parsed.date
+     readingNotes=[...new Set([...readingNotes,...result.notes,...merged.notes])];raw='';stage=2;save();render(true)
+     notice('Nouvelle lecture terminée. Vos valeurs actuelles ont été conservées.',true)
    }else{
      // Only retain the first imported batch for an explicit re-read; never
      // replace a collection built from several separate imports.
      replayFiles=allowReplay&&result.hasPdf?batch:[]
      readingNotes=allowReplay?result.notes:[...readingNotes,...result.notes]
      raw=result.text
-     ingest()
+     ingest(result.pages)
    }
  }catch(e){render();alertUser(e.name==='PasswordException'?'Ce PDF est verrouillé. Importez une copie déverrouillée.':retry?'La nouvelle lecture a échoué. Les résultats actuels ont été conservés.':'Lecture impossible. Essayez un PDF non protégé ou une image JPG ou PNG de moins de 35 Mo.')}
  finally{busy=false}
@@ -394,33 +475,34 @@ function meta(r){
  return (item?.code?'Analyse reconnue':'Non reconnu pour Santé')+(status?' · '+status:'')+(r.value&&!isValid(r.value)?' · Valeur à corriger':'')
 }
 function record(r,i){
- return `<div class="record" data-row="${i}"><div class="line"><strong>${i+1}.</strong><span><small>${esc(meta(r))}</small></span><button data-action="remove" data-i="${i}" class="icon danger" aria-label="Retirer la ligne ${i+1}">${icon('trash')}</button></div><div class="fields">
+ return `<div class="record" data-row="${i}"><div class="line"><strong>${i+1}.</strong><span><small>${esc(meta(r))}</small></span><button data-action="remove" data-i="${i}" class="icon danger" aria-label="Retirer la ligne ${i+1}">${icon('trash')}</button></div><div class="review-flags" data-review-flags="${i}"></div><div class="fields">
  ${input('name','Analyse',r.name,'Nom de l’analyse')}${input('value','Résultat',r.value,'0,92')}
  <label>Unité<input name="unit" autocomplete="off" list="units" value="${esc(r.unit)}" placeholder="g/L"></label>
- ${input('ref','Référence',r.ref,'0,70 - 1,10')}</div>${r.original?'<p class="small" style="margin-top:10px">Lu sur le document · '+esc(r.original)+'</p>':''}</div>`
+ ${input('ref','Référence',r.ref,'0,70 - 1,10')}</div>${sourceLink(r,i)}${r.original?'<p class="small" style="margin-top:10px">Lu sur le document · '+esc(r.original)+'</p>':''}</div>`
 }
 function review(){
  const v=state.vax
  panel.innerHTML=`<div class="stack"><div class="line"><h2>${v?(stage===1?'Mon vaccin':'Vérifier mon vaccin'):'Vérifier mon bilan'}</h2>${btn('reset','Effacer','danger','trash')}</div>
  ${v?`<div class="grid"><label>Vaccination<select name="kind">${['Grippe saisonnière','COVID-19','Autre'].map(x=>opt(x,x,v.kind)).join('')}</select></label>${input('product','Nom exact du vaccin',v.name)}${input('lot','Lot · facultatif',v.lot)}${input('place','Lieu · facultatif',v.place)}</div>`:''}
- ${input('date',v?'Date de vaccination':'Date de prélèvement',state.date,'','date')}${profile()}
+ ${input('date',v?'Date de vaccination':'Date de prélèvement',state.date,'','date')}
  ${v?'':`<div class="review-summary"><strong>${state.rows.length} analyse${state.rows.length>1?'s':''} à vérifier</strong><span>${state.rows.filter(r=>!match(r.name,r.unit)?.code).length} sans correspondance Santé</span></div><div class="warn">Comparez chaque valeur, unité et date au document original. La lecture peut omettre des lignes ou des virgules. Les intervalles viennent du bilan.</div>
  ${readingNotes.length?`<details ${readingNotes.some(n=>/différente|ambiguë|date|échoué|supplémentaire|Aucune analyse/.test(n))?'open':''}><summary>Points à vérifier après la lecture (${readingNotes.length})</summary><ul>${readingNotes.map(note=>'<li>'+esc(note)+'</li>').join('')}</ul></details>`:''}
  ${replayFiles.length?`<div class="line"><span class="small">Résultats incorrects ou manquants ?</span>${btn('retryRead','Relire le PDF','link','file')}</div>`:''}
  ${missed.length?`<details><summary>${missed.length} ligne${missed.length>1?'s':''} non importée${missed.length>1?'s':''}</summary><p class="small">Corrigez les lignes utiles en séparant les colonnes par des points-virgules. Retirez les autres.</p><textarea id="repair" aria-label="Lignes non importées" spellcheck="false">${esc(missed.join('\n'))}</textarea><button data-action="repair" class="link">Relire les lignes corrigées</button></details>`:''}
- <div class="line"><h3>${state.rows.length} résultat${state.rows.length>1?'s':''}</h3>${btn('sort','Grouper par catégorie','link')}</div>
+ <div class="line attention-bar"><span id="attention-count" class="small"></span><div class="row">${btn('attention','Priorité','link')}${btn('sort','Par catégorie','link')}</div></div>
  <datalist id="units">${[...new Set(catalog.flatMap(c=>c.units))].map(x=>opt(x,x)).join('')}</datalist>
- <div class="list">${state.rows.map(record).join('')}</div>
+ <div class="verification-layout ${sourcePages.length?'with-source':''}">${sourcePanel()}<div class="list">${state.rows.map(record).join('')}</div></div>
  <div class="line">${btn('more','Ajouter des analyses','secondary','plus')}${btn('blank','Ligne libre','link','plus')}</div>`}
- ${controls()}
+ ${profile()}${controls()}
  ${stage===2?'<label class="check"><input id="verified" type="checkbox">J’ai vérifié les informations avec mon document original.</label>':''}
  <div class="actions">${btn('next',stage===1?'Vérifier les informations':'Préparer l’ajout à Santé','main','right')}</div></div>`
+ mountSource()
 }
 panel.oninput=e=>{
  const el=e.target,k=el.name,row=el.closest('[data-row]'),v=state.vax
  if(el.dataset.entry){entry[el.dataset.entry]=el.value;return}
  if(state.vax&&k&&el.closest('#vax-entry')){vEntry[k]=el.value;if(k==='name'){vaccineChoices();el.closest('#vax-entry').querySelector('.vax-target').textContent=matchVaccine(el.value)?.targets||''}return}
- const shot=el.closest('[data-shot]');if(shot&&k){state.vax.shots[shot.dataset.shot][k]=el.value;if(k==='name')shot.querySelector('.vax-target').textContent=matchVaccine(el.value)?.targets||'';const count=$('.review-summary span');if(count)count.textContent=state.vax.shots.filter(s=>!s.date).length+' date(s) à compléter';$('#verified').checked=false;save();return}
+ const shot=el.closest('[data-shot]');if(shot&&k){state.vax.shots[shot.dataset.shot][k]=el.value;if(k==='name')shot.querySelector('.vax-target').textContent=matchVaccine(el.value)?.targets||'';const count=$('.review-summary span');if(count)count.textContent=state.vax.shots.filter(s=>!s.date).length+' date(s) à compléter';$('#verified').checked=false;refreshFlags();save();return}
  if(!k)return
  if(row){const r=state.rows[row.dataset.row];r[k]=el.value;row.querySelector('small').textContent=meta(r);const count=$('.review-summary span');if(count)count.textContent=state.rows.filter(x=>!match(x.name,x.unit)?.code).length+' sans correspondance Santé'}
  else if(k==='date')state.date=el.value
@@ -428,7 +510,7 @@ panel.oninput=e=>{
  else {state.person[k]=el.value;const summary=el.closest('details')?.querySelector('summary');if(summary)summary.textContent='Identité · '+(hasHealthIdentity(state.person)?'renseignée':'nécessaire pour Santé')}
  if($('#verified'))$('#verified').checked=false
  prepared=null
- save()
+ refreshFlags();save()
 }
 panel.onchange=e=>{
  if(e.target.dataset.entry){entry[e.target.dataset.entry]=e.target.value;return}
@@ -449,7 +531,7 @@ function advance(){
    for(const k of ['name','value','unit','ref'])r[k]=r[k].trim()
    if(!r.name||!isValid(r.value)||!r.unit||(!/\d/.test(r.value)&&r.unit!=='—'))return alertUser('Ligne '+(i+1)+' incomplète ou incorrecte. Pour un résultat qualitatif comme « Négatif », indiquez — dans l’unité.')
  }
- if(new Set(rows.map(r=>norm(r.name)+'|'+r.unit)).size<rows.length)return alertUser('Plusieurs lignes portent le même nom et la même unité. Supprimez les doublons ou précisez le nom de chaque mesure.')
+ if(new Set(rows.map(analysisKey)).size<rows.length)return alertUser('Plusieurs lignes portent le même nom et la même unité. Supprimez les doublons ou précisez le nom de chaque mesure.')
  if(!vax&&!rows.length)return alertUser('Ajoutez au moins une analyse.')
  if(stage===2&&!$('#verified').checked)return alertUser('Confirmez la vérification des informations avant de poursuivre.')
  stage++;save();render(true)
@@ -506,14 +588,14 @@ const info={
  privacy:()=>show('Traitement local',`<div class="good">${icon('shield')}Lecture, vérification et création des fichiers sur cet appareil.</div>
  <h3>Que voit l’hébergeur ?</h3><p>Il reçoit les requêtes de chargement et de mise à jour de l’application, dont votre adresse IP. Le code de BilanLocal ne transmet ni document ni résultat. Les outils de lecture sont intégrés. Aucun traceur ni publicité. Le lien d’ajout utilise le fragment d’URL (après #) : le navigateur ne transmet pas les résultats au serveur HTTP d’Apple. Santé reçoit la carte et peut vérifier son émetteur selon ses propres règles.</p>
  <h3>Faites le test</h3><p>${offline?'Le mode hors ligne est prêt.':'Gardez la page ouverte une fois chargée.'} Activez le mode avion, importez un exemple et préparez-le sans vous reconnecter. L’ouverture et la vérification dans Santé dépendent d’iOS.</p>
- <h3>Ce qui reste sur l’appareil</h3><p>Le document est lu en mémoire. Par défaut, aucun brouillon n’est sauvegardé par l’app. Si vous activez la mémoire locale, le brouillon reste en clair dans ce navigateur jusqu’à son effacement. Les autres pages du même domaine peuvent y avoir accès.</p>
+ <h3>Ce qui reste sur l’appareil</h3><p>Le document et ses aperçus restent en mémoire uniquement pendant la session. Par défaut, aucun brouillon n’est sauvegardé par l’app. Si vous activez la mémoire locale, le brouillon reste en clair dans ce navigateur jusqu’à son effacement. Les autres pages du même domaine peuvent y avoir accès.</p>
  <p>Les extensions, claviers connectés, traductions, sauvegardes système, services d’IA externes et destinations d’export ont leurs propres règles. « Effacer » ne supprime pas les fichiers téléchargés.</p>`),
  install:()=>show('Installer BilanLocal',`<p class="${offline?'good':'warn'}">${offline?'Utilisation hors ligne prête.':'Page chargée. La réouverture hors ligne n’est pas encore confirmée.'}</p>
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.7.1 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.7.1 · Analyses et Vaccins. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.8 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -557,7 +639,13 @@ document.addEventListener('click',async e=>{
  case 'new':case 'newVax':dialog.close();reset(action==='newVax');break
  case 'paste':case 'edit':case 'file':method=action;render();break
  case 'browse':$('#file').click();break
- case 'retryRead':if(replayFiles.length)show('Relire le PDF ?',`<p>Le moteur va lire les pages comme des images. Cela peut prendre plus de temps. La nouvelle lecture remplacera les analyses du bilan en cours si elle en reconnaît au moins autant ; les corrections manuelles devront être vérifiées. Sans résultat exploitable, votre bilan actuel sera conservé.</p><div class="actions">${btn('close','Annuler','secondary')}${btn('doRetry','Relire le document','main')}</div>`);break
+ case 'camera':$('#camera-file').click();break
+ case 'zoomSource':sourceModal(Number(b.closest('.source-viewer').dataset.sourceIndex));break
+ case 'rowSource':{const row=currentRows()[i],index=row?.sourceRefs?.find(n=>sourcePages[n]);if(index!==undefined)sourceModal(index,row);break}
+ case 'zoomImage':{const frame=b.closest('.source-viewer').querySelector('.source-frame'),zoom=frame.classList.toggle('zoomed');b.textContent=zoom?'Zoom −':'Zoom +';break}
+ case 'attention':{const flags=allFlags();currentRows().sort((a,b)=>Number(!!flags.get(b).length)-Number(!!flags.get(a).length));save();render();break}
+ case 'chrono':if(state.vax){state.vax.shots.sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));save();render()}break
+ case 'retryRead':if(replayFiles.length)show('Relire le PDF ?',`<p>Le moteur va lire les pages comme des images. Cela peut prendre plus de temps. La lecture actuelle et vos corrections seront conservées. Seuls les nouveaux résultats clairement identifiés peuvent être ajoutés ; les divergences seront signalées.</p><div class="actions">${btn('close','Annuler','secondary')}${btn('doRetry','Relire le document','main')}</div>`);break
  case 'doRetry':dialog.close();await process(replayFiles,{retry:true});break
  case 'prompt':info.prompt();break
  case 'copy':try{await navigator.clipboard.writeText(state.vax?vaccinePrompt:promptText);b.textContent='Consignes copiées ✓'}catch{info.prompt();$('#prompt').select()}break

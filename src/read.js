@@ -20,7 +20,7 @@ export async function readFiles(files,notify,force,vaccine=false){
  const needs=vaccine?needsVaccineOptical:needsOpticalRead
  const combine=vaccine?combineVaccineReadings:combinePageReadings
  let worker,workerPath,doc
- const results=[],notes=[]
+ const results=[],notes=[],pages=[]
  let hasPdf=false
  async function scan(canvas){
    notify('IA locale · Reconnaissance du document…')
@@ -31,11 +31,10 @@ export async function readFiles(files,notify,force,vaccine=false){
      await worker.setParameters({tessedit_pageseg_mode:'6'})
    }
    const result=await worker.recognize(canvas)
-   canvas.width=canvas.height=1
-   return result.data.text
+   return {text:result.data.text,confidence:Number.isFinite(result.data.confidence)?result.data.confidence:null}
  }
  try{
-   for(const file of files){
+   for(const [fileIndex,file] of files.entries()){
      if(file.size>35*1024*1024)throw Error('Fichier trop volumineux. Utilisez des fichiers de moins de 35 Mo.')
      notify('Lecture locale du document…')
      if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
@@ -49,8 +48,8 @@ export async function readFiles(files,notify,force,vaccine=false){
          notify('Page '+n+' sur '+doc.numPages)
          const page=await doc.getPage(n)
          notify('Page '+n+' sur '+doc.numPages+' · lecture du texte PDF…')
-         let text=''
-         try{text=lines((await page.getTextContent()).items)}catch{notes.push('Le texte d’une page est illisible. Lecture optique utilisée.')}
+         let text='',confidence=null,method='pdf',pageNotes=[]
+         try{text=lines((await page.getTextContent()).items)}catch{pageNotes.push('Le texte de cette page est illisible. Lecture optique utilisée.')}
          let largeImage=false
          if(!force&&!needs(text)){
            try{
@@ -69,14 +68,19 @@ export async function readFiles(files,notify,force,vaccine=false){
            try{
              await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise
              const recognized=await scan(canvas)
-             const combined=combine(text,recognized,{force})
+             confidence=recognized.confidence;method='mixte'
+             const combined=combine(text,recognized.text,{force})
              text=combined.text
-             notes.push(...combined.notes.map(note=>'Page '+n+' · '+note))
+             pageNotes.push(...combined.notes)
            }catch(e){
              if(!text.trim())throw e
-             notes.push('Page '+n+' · La lecture optique a échoué. Le texte du PDF a été conservé.')
+             pageNotes.push('La lecture optique a échoué. Le texte du PDF a été conservé.')
            }finally{canvas.width=canvas.height=1}
          }
+         if(confidence!==null&&confidence<85)pageNotes.push('Reconnaissance optique incertaine sur cette page : vérifiez particulièrement les caractères et les chiffres.')
+         if(!vaccine&&/ant[ée]riorit[ée]|r[ée]sultats? ant[ée]rieurs?|historique des r[ée]sultats/i.test(text))pageNotes.push('Des résultats antérieurs sont mentionnés : vérifiez la colonne du prélèvement actuel.')
+         notes.push(...pageNotes.map(note=>'Document '+(fileIndex+1)+' · page '+n+' · '+note))
+         pages.push({file,page:n,total:doc.numPages,text,method,confidence,notes:pageNotes})
          results.push(text)
          page.cleanup()
        }
@@ -89,11 +93,18 @@ export async function readFiles(files,notify,force,vaccine=false){
          c.width=img.width*s;c.height=img.height*s
          const ctx=c.getContext('2d')
          ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height)
-         results.push(await scan(c))
+         try{
+          const recognized=await scan(c),pageNotes=[]
+          if(recognized.confidence!==null&&recognized.confidence<85)pageNotes.push('Reconnaissance optique incertaine sur cette photo : vérifiez particulièrement les caractères et les chiffres.')
+          if(!vaccine&&/ant[ée]riorit[ée]|r[ée]sultats? ant[ée]rieurs?|historique des r[ée]sultats/i.test(recognized.text))pageNotes.push('Des résultats antérieurs sont mentionnés : vérifiez la colonne du prélèvement actuel.')
+          notes.push(...pageNotes.map(note=>'Document '+(fileIndex+1)+' · '+note))
+          pages.push({file,page:1,total:1,text:recognized.text,method:'ocr',confidence:recognized.confidence,notes:pageNotes})
+          results.push(recognized.text)
+         }finally{c.width=c.height=1}
        }finally{URL.revokeObjectURL(url)}
      }
    }
-   return {text:results.join(vaccine?'\f':'\n'),notes:[...new Set(notes)],hasPdf}
+   return {text:results.join(vaccine?'\f':'\n'),notes:[...new Set(notes)],hasPdf,pages}
  }finally{
    await doc?.destroy()
    await worker?.terminate()
@@ -143,4 +154,28 @@ export async function readAudiogramFile(file,notify){
   }else throw Error('Choisissez un PDF, une photo JPG ou PNG.')
   return pages.map(p=>({...p,url:URL.createObjectURL(p.blob)}))
  }finally{await doc?.destroy();await worker?.terminate();if(workerPath)URL.revokeObjectURL(workerPath)}
+}
+
+// The original is rasterized on demand, in memory, without loading remote content.
+export async function previewPage(source){
+ const {file,page}=source,canvas=document.createElement('canvas')
+ let doc,url
+ try{
+  if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
+   if(!pdfModule){pdfModule=await import(jsURL('pdf'));pdfModule.GlobalWorkerOptions.workerSrc=jsURL('pdfWorker')}
+   doc=await pdfModule.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useSystemFonts:true,useWasm:false,enableXfa:false}).promise
+   const p=await doc.getPage(page),v=p.getViewport({scale:1}),view=p.getViewport({scale:Math.min(3,2400/Math.max(v.width,v.height))})
+   canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height)
+   await p.render({canvasContext:canvas.getContext('2d'),viewport:view}).promise
+   p.cleanup()
+  }else{
+   const img=new Image();url=URL.createObjectURL(file);img.src=url;await img.decode()
+   const scale=Math.min(1,2400/Math.max(img.width,img.height))
+   canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale))
+   const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height)
+  }
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
+  if(!blob)throw Error('Aperçu indisponible.')
+  return blob
+ }finally{canvas.width=canvas.height=1;if(url)URL.revokeObjectURL(url);await doc?.destroy()}
 }

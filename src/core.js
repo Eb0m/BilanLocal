@@ -1,3 +1,4 @@
+import {matchVaccine} from './vaccines.js'
 import {catalog} from './catalog.js'
 import {deflateSync} from 'fflate'
 export const norm=s=>s.toLowerCase().replace(/œ/g,'oe').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9%]+/g,' ').trim()
@@ -117,7 +118,10 @@ export function bundle(state,{health=false}={}){
    const range=low!=null?{low:quantity(low,r.unit),high:quantity(high,r.unit)}:{text:r.ref}
    return {resourceType:'Observation',status:'final',category:[{coding:[{system:'http://terminology.hl7.org/CodeSystem/observation-category',code:'laboratory'}]}],subject,code,effectiveDateTime:date,valueString,valueQuantity,...(r.ref&&(!health||low!=null)&&{referenceRange:[range]}),...(!health&&{note:[{text:'Transcription personnelle non vérifiée.'}]})}
  }
- const resources=vax?[{resourceType:'Immunization',status:'completed',vaccineCode:{text:vax.name+' · '+vax.kind},patient:subject,occurrenceDateTime:date,primarySource:false,reportOrigin:{text:'Déclaration personnelle'},...(vax.lot&&{lotNumber:vax.lot}),...(vax.place&&{location:{display:vax.place}})}]:rows.filter(r=>!health||match(r.name,r.unit)?.code).map(observation)
+ const resources=vax?(vax.shots||[vax]).map(shot=>{
+   const known=matchVaccine(shot.name)
+   return {resourceType:'Immunization',status:'completed',vaccineCode:{text:shot.name,...(known?.coding?{coding:[known.coding]}:{})},patient:subject,occurrenceDateTime:shot.date||date,primarySource:false,reportOrigin:{text:'Déclaration personnelle'},...(shot.lot&&{lotNumber:shot.lot}),...(shot.place&&{location:{display:shot.place}}),...(shot.provider&&{performer:[{actor:{display:shot.provider}}]}),...(shot.dose&&{protocolApplied:[{doseNumberString:shot.dose}]})}
+ }):rows.filter(r=>!health||match(r.name,r.unit)?.code).map(observation)
  return {resourceType:'Bundle',type:'collection',entry:[patient,...resources].map((resource,i)=>({fullUrl:'resource:'+i,resource}))}
 }
 const bytes=s=>new TextEncoder().encode(s)

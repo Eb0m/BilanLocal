@@ -152,3 +152,7 @@ footer button{padding:6px}dialog{padding:16px}label{font-size:13px}
 .hint-button:hover{background:transparent;color:var(--blue)}
 .hint-button span{text-decoration:underline;text-decoration-color:#bccbe2;text-underline-offset:3px}
 #drop .check{margin:2px 0 0}
+.vax-original{white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto;font-size:.85rem;line-height:1.55}
+.vax-record .vax-target:empty,.vax-target:empty{display:none}
+.vax-record{min-width:0}
+#vaccine-pick{max-height:18rem;overflow:auto}

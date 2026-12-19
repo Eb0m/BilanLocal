@@ -1,6 +1,7 @@
 import {createWorker} from 'tesseract.js'
 import {gunzipSync} from 'fflate'
 import {needsOpticalRead,combinePageReadings} from './core.js'
+import {needsVaccineOptical,combineVaccineReadings} from './vaccines.js'
 const data=/*BINARY*/{}
 const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0))
 const jsURL=name=>URL.createObjectURL(new Blob([gunzipSync(bytes(data[name]))],{type:'text/javascript'}))
@@ -15,7 +16,9 @@ function lines(items){
  }
  return groups.map(g=>g.items.sort((a,b)=>a.transform[4]-b.transform[4]).map(x=>x.str.trim()).join(' ')).join('\n')
 }
-export async function readFiles(files,notify,force){
+export async function readFiles(files,notify,force,vaccine=false){
+ const needs=vaccine?needsVaccineOptical:needsOpticalRead
+ const combine=vaccine?combineVaccineReadings:combinePageReadings
  let worker,workerPath,doc
  const results=[],notes=[]
  let hasPdf=false
@@ -49,7 +52,7 @@ export async function readFiles(files,notify,force){
          let text=''
          try{text=lines((await page.getTextContent()).items)}catch{notes.push('Le texte d’une page est illisible. Lecture optique utilisée.')}
          let largeImage=false
-         if(!force&&!needsOpticalRead(text)){
+         if(!force&&!needs(text)){
            try{
              const ops=await page.getOperatorList(),O=pdfModule.OPS
              largeImage=ops.fnArray.some((op,i)=>{
@@ -59,14 +62,14 @@ export async function readFiles(files,notify,force){
              })
            }catch{/* optional image detection; native reading remains usable */}
          }
-         if(force||needsOpticalRead(text,largeImage)){
+         if(force||needs(text,largeImage)){
            const v=page.getViewport({scale:1}),viewport=page.getViewport({scale:Math.min(3,2400/Math.max(v.width,v.height))})
            const canvas=document.createElement('canvas')
            canvas.width=viewport.width;canvas.height=viewport.height
            try{
              await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise
              const recognized=await scan(canvas)
-             const combined=combinePageReadings(text,recognized,{force})
+             const combined=combine(text,recognized,{force})
              text=combined.text
              notes.push(...combined.notes.map(note=>'Page '+n+' · '+note))
            }catch(e){
@@ -90,7 +93,7 @@ export async function readFiles(files,notify,force){
        }finally{URL.revokeObjectURL(url)}
      }
    }
-   return {text:results.join('\n'),notes:[...new Set(notes)],hasPdf}
+   return {text:results.join(vaccine?'\f':'\n'),notes:[...new Set(notes)],hasPdf}
  }finally{
    await doc?.destroy()
    await worker?.terminate()

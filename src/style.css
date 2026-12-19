@@ -114,19 +114,12 @@ footer button{padding:6px}dialog{padding:16px}label{font-size:13px}
 @media(min-width:480px) and (max-width:720px){.art{width:27%;top:12px}#intro p{max-width:73%}}
 @media(max-width:365px){.brand{font-size:18px}.badge{padding:6px 7px;font-size:11px}.steps{font-size:12px;gap:3px}.steps b{height:21px;width:21px}.panel{padding:10px}.art{width:30%}.tabs button{font-size:12px}}
 
-.scan-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:9px;width:100%;margin:7px 0}
-.scan-actions .main{margin:0}.scan-options{width:100%;text-align:left;background:transparent}.scan-options .check{margin:10px 0 0}
 .health-box{display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:center;border:1px solid #d5dff2;border-radius:16px;padding:15px;background:#f8fbff}
 .health-symbol{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:white;color:#dc315a;font-size:30px}
 .health-box h3,.health-box p{margin:0}.health-box>#handoff,.health-box>p{grid-column:1/-1}
 .health-add{display:flex;justify-content:center;align-items:center;gap:8px;text-decoration:none;border-radius:12px;font-weight:700;text-align:center;margin:3px 0 10px}
-@media(max-width:720px){.scan-actions>*{width:100%!important}.scan-actions{margin-top:5px}}
 
 /* Import routes */
-.engine{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:7px 10px;padding:8px 11px;background:white;border:1px solid #d5e0f3;border-radius:12px;font-size:13px;color:var(--ink);max-width:100%}
-.engine-dot{width:9px;height:9px;border-radius:50%;background:#07966d;flex:none}
-.engine-local{display:inline-block;color:var(--green);font-weight:600;margin-left:4px}
-.engine .link{min-height:38px;font-size:13px;padding:5px 8px}
 .manual-picker{gap:9px}
 .manual-picker .pick{max-height:300px;border:1px solid var(--edge);border-radius:13px;padding:5px 10px}
 .pick>p{padding:9px 5px}
@@ -147,9 +140,6 @@ footer button{padding:6px}dialog{padding:16px}label{font-size:13px}
 .review-summary span{color:var(--muted);font-size:14px}
 @media(max-width:720px){
  .tabs button{white-space:normal;line-height:1.2}
- .engine{gap:5px 6px;font-size:12px;text-align:left;width:100%;padding:8px}
- .engine>span:nth-child(2){flex:1}
- .engine .link{width:100%;padding:5px;min-height:36px;border-top:1px solid var(--edge);border-radius:0}
  .entry-card{padding:12px}.manual-picker .pick{max-height:275px}
  .ai-guide{padding:12px}.ai-guide .secondary{width:100%}
  .review-summary{padding:9px 10px;font-size:15px}
@@ -157,3 +147,8 @@ footer button{padding:6px}dialog{padding:16px}label{font-size:13px}
 .manual-progress{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-radius:13px;border:1px solid #c5ebdd;background:#eaf9f4;padding:9px 10px;color:var(--green);font-size:14px}
 .manual-progress .main{padding:10px 13px;font-size:14px}
 @media(max-width:365px){.manual-progress .main{width:100%}}
+
+.hint-button{display:flex;width:100%;margin:12px auto 0;min-height:44px;justify-content:center;gap:9px;padding:8px 4px;font-weight:400;background:transparent}
+.hint-button:hover{background:transparent;color:var(--blue)}
+.hint-button span{text-decoration:underline;text-decoration-color:#bccbe2;text-underline-offset:3px}
+#drop .check{margin:2px 0 0}

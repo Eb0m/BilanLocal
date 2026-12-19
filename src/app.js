@@ -59,20 +59,15 @@ function render(top=false){
 function start(){
  panel.innerHTML=`<div class="tabs">${[['file','Scan IA locale','Scan IA locale'],['edit','Saisie manuelle','Saisie manuelle'],['paste','Coller texte ou IA','Coller texte / IA']].map(([a,t,m])=>`<button data-action="${a}" class="${method===a?'active':''}" aria-pressed="${method===a}">${icon(a)}<span class="desktop">${t}</span><span class="mobile">${m}</span></button>`).join('')}</div>
  <div id="method"></div>${state.rows.length&&method!=='edit'?'<div class="actions">'+btn('return','Revenir au bilan ('+state.rows.length+')','secondary','right')+'</div>':''}
- <div class="hint">${icon('shield')} Vos analyses restent sur cet appareil.</div>`
+ <button type="button" class="hint hint-button" data-action="${method==='file'?'ocrInfo':'privacy'}" aria-haspopup="dialog" aria-label="Vos analyses restent sur cet appareil. En savoir plus.">${icon('shield')}<span>Vos analyses restent sur cet appareil.</span></button>`
  const area=$('#method')
  if(method==='file'){
-  area.innerHTML=`<div class="drop" id="drop"><div class="stamp">${icon('upload')}</div><h2>Scanner votre bilan</h2><p>Choisissez un document. BilanLocal repère les analyses et prépare les valeurs à vérifier, automatiquement.</p>
-  <div class="engine"><span class="engine-dot"></span><span><strong>Tesseract.js 6.0.1</strong> · OCR neuronal français <span class="engine-local">Sur cet appareil</span></span>${btn('ocrInfo','Comment ça marche ?','link')}</div>
-  <div class="scan-actions">${btn('browse','Choisir un PDF ou une photo','main','file')}${btn('camera','Prendre une photo','secondary','phone')}</div>
-  <input type="file" id="file" accept=".pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden><input type="file" id="camera" accept="image/*" capture="environment" hidden>
-  <p class="small">Glissez aussi vos fichiers ici · 35 Mo par fichier</p><details class="scan-options"><summary>Options de lecture</summary><label class="check small"><input type="checkbox" id="force">Forcer l’OCR sur toutes les pages du PDF</label></details></div>`
+  area.innerHTML=`<div class="drop" id="drop"><div class="stamp">${icon('upload')}</div><h2>Importez votre bilan</h2><p>PDF, JPG ou PNG · 35 Mo par fichier</p>${btn('browse','Choisir un fichier','main')}<input type="file" id="file" accept=".pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden><label class="check small"><input type="checkbox" id="force">Forcer la lecture optique du PDF</label></div>`
   const drop=$('#drop')
   drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')}
   drop.ondragleave=()=>drop.classList.remove('over')
   drop.ondrop=e=>{e.preventDefault();process(e.dataTransfer.files)}
   $('#file').onchange=e=>process(e.target.files)
-  $('#camera').onchange=e=>process(e.target.files)
  }else if(method==='edit'){
   manual(area)
  }else{
@@ -249,7 +244,7 @@ async function download(shc){
 }
 const promptText='Transcris uniquement les résultats de ce compte rendu, sans interprétation. Commence par « Date de prélèvement : AAAA-MM-JJ » (date réelle du bilan). Puis fournis un tableau Markdown à 4 colonnes : Analyse | Résultat | Unité | Valeurs de référence. Une analyse par ligne. Reproduis exactement les noms, résultats, décimales, signes et unités du document, sans conversion. Pour un résultat qualitatif, écris — dans la colonne unité. Laisse la référence vide si absente. Ne mélange pas les résultats antérieurs. Ne retranscris aucune identité et n’invente aucune valeur. Signale les éléments illisibles à part. Ne mets pas le tableau dans un bloc de code.'
 const info={
- ocrInfo:()=>show('Le moteur de scan intégré',`<div class="good">${icon('shield')}Tesseract.js 6.0.1 · Reconnaissance optique locale</div><h3>Quelle IA lit le document ?</h3><p>Tesseract utilise un réseau neuronal LSTM entraîné à reconnaître les caractères. Le modèle français est inclus dans BilanLocal et s’exécute dans votre navigateur, sans ChatGPT, Ollama ou API distante.</p><h3>Et les PDF ?</h3><p>PDF.js récupère directement le texte lorsqu’il est disponible. Si le texte n’est pas exploitable ou si le PDF est scanné, Tesseract lit l’image. BilanLocal associe ensuite les résultats aux analyses de son catalogue grâce à des règles locales.</p><h3>Ce que le moteur ne fait pas</h3><p>Il n’interprète pas vos résultats médicaux et peut mal lire certains caractères, unités ou colonnes. Vérifiez le bilan avant l’ajout. La lecture est gratuite et fonctionne hors ligne une fois la page chargée.</p>`),
+ ocrInfo:()=>show('Vos analyses restent sur cet appareil',`<div class="good">${icon('shield')}Tesseract.js 6.0.1 · Reconnaissance optique locale</div><p>Le moteur et son modèle sont intégrés à BilanLocal. Aucun fichier ni résultat n’est envoyé à un serveur d’IA pendant la lecture. Aucun compte n’est nécessaire.</p><h3>Quelle IA lit le document ?</h3><p>Tesseract utilise un réseau neuronal LSTM entraîné à reconnaître les caractères. Le modèle français est inclus dans BilanLocal et s’exécute dans votre navigateur, sans ChatGPT, Ollama ou API distante.</p><h3>Et les PDF ?</h3><p>PDF.js récupère directement le texte lorsqu’il est disponible. Si le texte n’est pas exploitable ou si le PDF est scanné, Tesseract lit l’image. BilanLocal associe ensuite les résultats aux analyses de son catalogue grâce à des règles locales.</p><h3>Ce que le moteur ne fait pas</h3><p>Il n’interprète pas vos résultats médicaux et peut mal lire certains caractères, unités ou colonnes. Vérifiez le bilan avant l’ajout. La lecture est gratuite et fonctionne hors ligne une fois la page chargée.</p>`),
 
  privacy:()=>show('Traitement local',`<div class="good">${icon('shield')}Lecture, vérification et création des fichiers sur cet appareil.</div>
  <h3>Que voit l’hébergeur ?</h3><p>Il reçoit les requêtes de chargement et de mise à jour de l’application, dont votre adresse IP. Le code de BilanLocal ne transmet ni document ni résultat. Les outils de lecture sont intégrés. Aucun traceur ni publicité. Le lien d’ajout utilise le fragment d’URL (après #) : le navigateur ne transmet pas les résultats au serveur HTTP d’Apple. Santé reçoit la carte et peut vérifier son émetteur selon ses propres règles.</p>
@@ -265,8 +260,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.2 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.2 · Moteur OCR identifié, saisie guidée analyse par analyse, import d’un texte obtenu avec une autre IA. Le transfert direct Apple Santé reste identique à la version 1.1.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.2.1 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.2.1 · Interface de scan épurée et informations sur le moteur OCR accessibles depuis le lien de confidentialité. Saisie et transfert Apple Santé inchangés.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -289,7 +284,6 @@ document.addEventListener('click',async e=>{
  case 'new':case 'newVax':dialog.close();reset(action==='newVax');break
  case 'paste':case 'edit':case 'file':method=action;render();break
  case 'browse':$('#file').click();break
- case 'camera':$('#camera').click();break
  case 'prompt':info.prompt();break
  case 'copy':try{await navigator.clipboard.writeText(promptText);b.textContent='Consignes copiées ✓'}catch{info.prompt();$('#prompt').select()}break
  case 'clipboard':try{const t=await navigator.clipboard.readText();if(t.trim()){raw=t;if(!state.rows.length)demo=false;render();$('#raw').focus()}else alertUser('Le presse-papiers est vide. Copiez le texte de votre bilan ou utilisez un appui long pour le coller.')}catch{$('#raw').focus();notice('Collez votre texte dans le champ (appui long sur téléphone).')}break

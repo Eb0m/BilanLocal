@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {inflateRawSync} from 'node:zlib'
 import {catalog} from '../src/catalog.js'
-import {parse,match,bundle,reference,card,isValid,healthLink,offlineIssuer,hasHealthIdentity} from '../src/core.js'
+import {parse,match,bundle,reference,card,isValid,healthLink,offlineIssuer,hasHealthIdentity,needsOpticalRead,combinePageReadings} from '../src/core.js'
 const sample=`Date de prélèvement : 02/02/2025
 | Analyse | Résultat | Unité | Référence |
 | --- | --- | --- | --- |
@@ -69,4 +69,29 @@ test('La carte Santé conserve les seules lignes codées et distingue le JSON co
  assert.equal(full.entry.length,5)
  assert.equal(health.entry.length,4)
  assert.ok(health.entry.slice(1).every(e=>e.resource.code.coding?.length&&!e.resource.note))
+})
+
+test('Lecture automatique : PDF natif, page scannée ou lecture incomplète',()=>{
+ const normal='Date de prélèvement : 2025-02-02\nGlycémie à jeun 0,92 g/L 0,70 - 1,10'
+ assert.equal(needsOpticalRead(normal),false)
+ assert.equal(needsOpticalRead(normal+'\nFerritine 125 ng/ML'),true)
+ assert.equal(needsOpticalRead(normal,true),true)
+ assert.equal(needsOpticalRead('Date de prélèvement : 2025-02-02'),true)
+})
+test('OCR complémentaire : garde la valeur du PDF et repère les divergences',()=>{
+ const native='Date de prélèvement : 2025-02-02\nGlycémie à jeun 0,92 g/L'
+ const ocr='Glycémie à jeun 9,2 g/L\nCRP 2 mg/L'
+ const result=combinePageReadings(native,ocr)
+ const found=parse(result.text)
+ assert.equal(found.rows.length,2)
+ assert.equal(found.rows[0].value,'0,92')
+ assert.equal(found.rows[1].name,'CRP')
+ assert.ok(result.notes.some(s=>s.includes('Lecture différente')))
+ assert.equal(found.date,'2025-02-02')
+ const scan=combinePageReadings('Date de prélèvement : 2025-02-02','CRP 2 mg/L')
+ assert.equal(parse(scan.text).date,'2025-02-02')
+ assert.equal(parse(scan.text).rows.length,1)
+ const conflict=combinePageReadings(native,'Date de prélèvement : 2025-02-03\nCRP 2 mg/L')
+ assert.equal(parse(conflict.text).rows.length,1)
+ assert.ok(conflict.notes.some(s=>s.includes('date')))
 })

@@ -24,7 +24,9 @@ const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOS
 const empty=()=>({person:{name:'',family:'',given:'',gender:'',birth:''},date:'',rows:[],vax:null})
 const key='BilanLocal.v1'
 let prepared=null
-let state=empty(),stage=1,method='file',raw='',missed=[],sel=new Set(),busy=false,remember=false,identity=false,offline=location.protocol==='file:',demo=false
+const freshEntry=()=>({query:'',index:null,name:'',value:'',unit:'',ref:''})
+let entry=freshEntry()
+let state=empty(),stage=1,method='file',raw='',missed=[],busy=false,remember=false,identity=false,offline=location.protocol==='file:',demo=false
 const intro=$('#intro').innerHTML
 const show=(title,html)=>{$('#modalTitle').textContent=title;$('#body').innerHTML=html;if(!dialog.open)dialog.showModal();dialog.scrollTop=0}
 const notice=(s,success=false)=>{$('#notice').innerHTML=s?`<div class="${success?'good':'warn'}">${esc(s)}</div>`:''}
@@ -36,7 +38,7 @@ function save(){
  }catch{if(remember){remember=identity=false;notice('Mémoire du navigateur indisponible. Rien n’a pu être enregistré.')}}
 }
 function reset(vax=false){
- remember=identity=demo=false;state=empty();stage=1;raw='';missed=[];method='file';sel.clear()
+ remember=identity=demo=false;state=empty();stage=1;raw='';missed=[];method='file';entry=freshEntry()
  if(vax)state.vax={kind:'Grippe saisonnière',name:'',place:'',lot:''}
  save();render(true)
 }
@@ -44,8 +46,9 @@ function render(top=false){
  notice('')
  const vaccine=!!state.vax
  $('#intro').innerHTML=stage===1?(vaccine?intro.replace('Vos analyses','Vos vaccins').replace('Importez votre bilan et ajoutez-le à Santé depuis votre iPhone.','Recopiez les informations de votre carnet de vaccination.'):intro):''
- $('#intro').style.display=stage===1?'':'none'
- $('#steps').style.paddingTop=stage===1?'':'26px'
+ const showIntro=stage===1&&(vaccine||method==='file')
+ $('#intro').style.display=showIntro?'':'none'
+ $('#steps').style.paddingTop=showIntro?'':'26px'
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.action===(vaccine?'vaccin':'home')))
  $('#steps').innerHTML='<div class="steps">'+[vaccine?'Saisir':'Importer','Vérifier','Ajouter'].map((t,i)=>`<span class="${i+1<=stage?'active':''}" ${i+1===stage?'aria-current="step"':''}><b>${i+1<stage?icon('check'):i+1}</b>${t}</span>`).join('<hr>')+'</div>'
  if(stage===1&&!vaccine)start()
@@ -54,12 +57,13 @@ function render(top=false){
  if(top)window.scrollTo(0,0)
 }
 function start(){
- panel.innerHTML=`<div class="tabs">${[['file','Scan IA locale','Scan IA'],['edit','Saisie manuelle','Saisie'],['paste','Coller un tableau','Coller']].map(([a,t,m])=>`<button data-action="${a}" class="${method===a?'active':''}" aria-pressed="${method===a}">${icon(a)}<span class="desktop">${t}</span><span class="mobile">${m}</span></button>`).join('')}</div>
- <div id="method"></div>${state.rows.length?'<div class="actions">'+btn('return','Revenir au bilan ('+state.rows.length+')','link')+'</div>':''}
+ panel.innerHTML=`<div class="tabs">${[['file','Scan IA locale','Scan IA locale'],['edit','Saisie manuelle','Saisie manuelle'],['paste','Coller texte ou IA','Coller texte / IA']].map(([a,t,m])=>`<button data-action="${a}" class="${method===a?'active':''}" aria-pressed="${method===a}">${icon(a)}<span class="desktop">${t}</span><span class="mobile">${m}</span></button>`).join('')}</div>
+ <div id="method"></div>${state.rows.length&&method!=='edit'?'<div class="actions">'+btn('return','Revenir au bilan ('+state.rows.length+')','secondary','right')+'</div>':''}
  <div class="hint">${icon('shield')} Vos analyses restent sur cet appareil.</div>`
  const area=$('#method')
  if(method==='file'){
-  area.innerHTML=`<div class="drop" id="drop"><div class="stamp">${icon('upload')}</div><h2>Scanner votre bilan</h2><p>Reconnaissance IA locale intégrée. Aucun compte, réglage ou serveur nécessaire.</p>
+  area.innerHTML=`<div class="drop" id="drop"><div class="stamp">${icon('upload')}</div><h2>Scanner votre bilan</h2><p>Choisissez un document. BilanLocal repère les analyses et prépare les valeurs à vérifier, automatiquement.</p>
+  <div class="engine"><span class="engine-dot"></span><span><strong>Tesseract.js 6.0.1</strong> · OCR neuronal français <span class="engine-local">Sur cet appareil</span></span>${btn('ocrInfo','Comment ça marche ?','link')}</div>
   <div class="scan-actions">${btn('browse','Choisir un PDF ou une photo','main','file')}${btn('camera','Prendre une photo','secondary','phone')}</div>
   <input type="file" id="file" accept=".pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden><input type="file" id="camera" accept="image/*" capture="environment" hidden>
   <p class="small">Glissez aussi vos fichiers ici · 35 Mo par fichier</p><details class="scan-options"><summary>Options de lecture</summary><label class="check small"><input type="checkbox" id="force">Forcer l’OCR sur toutes les pages du PDF</label></details></div>`
@@ -70,22 +74,46 @@ function start(){
   $('#file').onchange=e=>process(e.target.files)
   $('#camera').onchange=e=>process(e.target.files)
  }else if(method==='edit'){
-  area.innerHTML=`<div class="stack"><div class="line"><h2>Choisir les analyses</h2>${btn('blank','Ligne libre','link','plus')}</div><div class="search"><input id="query" type="search" placeholder="Rechercher parmi ${catalog.length} entrées" aria-label="Rechercher une analyse"><select id="group" aria-label="Catégorie"><option value="">Toutes les catégories</option>${[...new Set(catalog.map(c=>c.group))].map(g=>opt(g,g)).join('')}</select></div><div id="pick" class="pick"></div><div class="actions">${btn('add','Ajouter','main')}</div></div>`
-  $('#query').oninput=choices;$('#group').onchange=choices;choices()
+  manual(area)
  }else{
-  area.innerHTML=`<div class="stack"><div class="line"><h2>Coller les résultats</h2>${btn('prompt','Consigne pour une IA','link')}</div>
-  <p class="small">Utilisez un tableau Markdown, des tabulations ou des points-virgules. Ordre des colonnes à respecter <strong>Analyse · Résultat · Unité · Référence</strong>.</p>
-  <textarea id="raw" aria-label="Texte du bilan" autocomplete="off" spellcheck="false" placeholder="Glycémie à jeun ; 0,92 ; g/L ; 0,70 - 1,10">${esc(raw)}</textarea>
-  <div class="line">${!state.rows.length?btn('sample','Essayer un exemple','link'):''}${btn('parse','Lire le tableau','main','right')}</div></div>`
-  $('#raw').oninput=e=>{raw=e.target.value;demo=false}
+  area.innerHTML=`<div class="stack"><div><h2>Importer le texte d’un bilan</h2><p>Collez un tableau existant ou la réponse de votre propre IA. BilanLocal transforme ce texte en analyses, localement.</p></div>
+  <div class="ai-guide"><div class="line"><strong>Vous utilisez une autre IA ?</strong>${btn('copy','Copier les consignes','secondary','paste')}</div><ol><li>Ouvrez votre IA locale (ex. modèle vision dans Ollama).</li><li>Joignez le bilan à cette IA avec les consignes copiées.</li><li>Collez sa réponse ci-dessous.</li></ol><p class="small">Aucune connexion automatique à une IA externe. Une IA en ligne recevrait votre document.</p></div>
+  <div class="line"><label for="raw">Texte ou tableau obtenu</label>${btn('clipboard','Coller le texte','link','paste')}</div>
+  <textarea id="raw" aria-label="Texte du bilan" autocomplete="off" spellcheck="false" placeholder="Analyse | Résultat | Unité | Référence&#10;Glycémie à jeun | 0,92 | g/L | 0,70 - 1,10">${esc(raw)}</textarea>
+  ${demo&&!state.rows.length?'<p class="warn">Exemple fictif. Pour utiliser votre propre bilan, videz ce texte avant de coller vos résultats.</p>':''}<p class="small">Formats acceptés : tableau Markdown, tabulations, points-virgules ou lignes reconnues. Les quatre colonnes sont le nom, le résultat, l’unité et les références.</p>
+  <div class="line">${!state.rows.length?btn('sample','Voir un exemple fictif','link'):''}${btn('clear-text','Vider le texte','link','trash')}${btn('parse','Importer les résultats','main','right')}</div></div>`
+  $('#raw').oninput=e=>{raw=e.target.value}
  }
 }
+const common=['Hémoglobine','Glycémie à jeun','Cholestérol total','Créatinine','Ferritine','CRP']
+function manual(area){
+ const chosen=entry.index===-1?null:catalog[entry.index]
+ const editing=entry.index!==null
+ area.innerHTML=`<div class="stack"><div><h2>Saisir une analyse à la main</h2><p>Choisissez une analyse, recopiez sa valeur et son unité, puis ajoutez-la au bilan.</p></div>
+ ${state.rows.length?`<div class="manual-progress"><span><strong>${state.rows.length}</strong> analyse${state.rows.length>1?'s':''} ajoutée${state.rows.length>1?'s':''}</span>${btn('return','Vérifier mon bilan','main','right')}</div>`:''}
+ ${!editing?`<div class="stack manual-picker"><label for="query">Rechercher le nom de l’analyse</label><input id="query" type="search" value="${esc(entry.query)}" placeholder="Ex. Cholestérol, glycémie, ferritine…" aria-label="Rechercher une analyse" autocomplete="off">
+ <div id="pick" class="pick"></div>${btn('manual-custom','Mon analyse ne figure pas dans la liste','link','plus')}</div>`:
+ `<div class="entry-card stack"><div class="line"><div><span class="small">Analyse sélectionnée</span><h3>${esc(chosen?.name||'Autre analyse')}</h3>${chosen?`<span class="small">${esc(chosen.group)}</span>`:''}</div>${btn('manual-change','Changer','link','edit')}</div>
+ ${!chosen?`<label>Nom exact de l’analyse<input id="entry-name" data-entry="name" value="${esc(entry.name)}" placeholder="Nom indiqué sur le bilan" autocomplete="off"></label>`:''}
+ <div class="grid"><label>Résultat<input id="entry-value" data-entry="value" value="${esc(entry.value)}" placeholder="Ex. 0,92 ou Négatif" autocomplete="off" spellcheck="false"></label>
+ <label>Unité ${chosen?`<select id="entry-unit" data-entry="unit"><option value="">Choisir l’unité du bilan</option>${chosen.units.map(u=>opt(u,u==='—'?'Sans unité (qualitatif)':u,entry.unit)).join('')}</select>`:`<input id="entry-unit" data-entry="unit" value="${esc(entry.unit)}" placeholder="Ex. g/L ou —" autocomplete="off">`}</label></div>
+ <label>Valeurs de référence (facultatif)<input data-entry="ref" value="${esc(entry.ref)}" placeholder="Ex. 0,70 - 1,10" autocomplete="off"></label>
+ <div class="actions">${btn('manual-add','Ajouter cette analyse','main','plus')}</div></div>`}
+ ${state.rows.length?`<div class="manual-list"><h3>Analyses ajoutées</h3><div class="manual-rows">${state.rows.map((r,i)=>`<div class="manual-row"><div><strong>${esc(r.name||'Analyse à compléter')}</strong><span>${esc([r.value,r.unit].filter(Boolean).join(' ')||'Valeur à compléter')}</span></div><button data-action="manual-remove" data-i="${i}" class="icon danger" aria-label="Retirer ${esc(r.name)}">${icon('trash')}</button></div>`).join('')}</div>
+</div>`:'<p class="small">Les analyses ajoutées apparaîtront ici avant la vérification finale.</p>'}
+ </div>`
+ if(!editing){$('#query').oninput=e=>{entry.query=e.target.value;choices()};choices()}
+}
 function choices(){
- const query=norm($('#query').value),group=$('#group').value
- $('#pick').innerHTML=catalog.map((c,i)=>(!group||group===c.group)&&norm([c.code,...c.aliases].join(' ')).includes(query)?`<button data-action="choose" data-i="${i}" aria-pressed="${sel.has(i)}" class="${sel.has(i)?'chosen':''}"><span>${esc(c.name)}<small>${esc(c.units.join(' · '))}${c.code?' · LOINC '+c.code:''}</small></span>${icon(sel.has(i)?'check':'plus')}</button>`:'').join('')||'<p>Aucun résultat. Vous pouvez ajouter une ligne libre.</p>'
- const add=$('[data-action=add]')
- add.textContent=sel.size?'Ajouter ma sélection ('+sel.size+')':'Sélectionnez une analyse'
- add.disabled=!sel.size
+ const query=norm(entry.query)
+ const list=catalog.map((c,i)=>({c,i})).filter(({c})=>query?query.split(' ').every(word=>norm([c.code,...c.aliases,c.group].join(' ')).includes(word)):common.includes(c.name))
+ $('#pick').innerHTML=`<p class="small">${query?list.length+' résultat(s)':'Analyses fréquentes'}</p>`+list.map(({c,i})=>`<button data-action="choose" data-i="${i}"><span>${esc(c.name)}<small>${esc(c.units.map(u=>u==='—'?'Sans unité':u).join(' · '))}</small></span>${icon('right')}</button>`).join('')+(list.length?'':'<p>Aucun résultat. Vous pouvez saisir une analyse libre ci-dessous.</p>')
+}
+function addManual(){
+ const r={name:entry.name.trim(),value:entry.value.trim(),unit:entry.unit.trim(),ref:entry.ref.trim()}
+ if(!r.name||!isValid(r.value)||!r.unit||(!/\d/.test(r.value)&&r.unit!=='—'))return alertUser('Recopiez le nom, une valeur valide et l’unité exacte du bilan. Pour un résultat qualitatif, choisissez « Sans unité » ou indiquez —.')
+ if(state.rows.some(x=>norm(x.name)===norm(r.name)&&x.unit===r.unit))return alertUser('Cette analyse avec la même unité est déjà dans votre bilan. Modifiez la ligne existante lors de la vérification.')
+ state.rows.push(r);entry=freshEntry();save();render();notice('Analyse ajoutée. Vous pouvez en ajouter une autre ou vérifier votre bilan.',true)
 }
 function ingest(){
  const result=parse(raw)
@@ -117,7 +145,7 @@ const controls=()=>demo?'<div class="warn">Exemple fictif. Effacez-le avant de s
 const blank=()=>({name:'',value:'',unit:'',ref:''})
 function meta(r){
  const item=match(r.name,r.unit),status=reference(r).status
- return (item?.code?'LOINC '+item.code:'Sans code LOINC')+(status?' · '+status:'')+(r.value&&!isValid(r.value)?' · Valeur à corriger':'')
+ return (item?.code?'Analyse reconnue':'Non reconnu pour Santé')+(status?' · '+status:'')+(r.value&&!isValid(r.value)?' · Valeur à corriger':'')
 }
 function record(r,i){
  return `<div class="record" data-row="${i}"><div class="line"><strong>${i+1}.</strong><span><small>${esc(meta(r))}</small></span><button data-action="remove" data-i="${i}" class="icon danger" aria-label="Retirer la ligne ${i+1}">${icon('trash')}</button></div><div class="fields">
@@ -130,7 +158,7 @@ function review(){
  panel.innerHTML=`<div class="stack"><div class="line"><h2>${v?(stage===1?'Mon vaccin':'Vérifier mon vaccin'):'Vérifier mon bilan'}</h2>${btn('reset','Effacer','danger','trash')}</div>
  ${v?`<div class="grid"><label>Vaccination<select name="kind">${['Grippe saisonnière','COVID-19','Autre'].map(x=>opt(x,x,v.kind)).join('')}</select></label>${input('product','Nom exact du vaccin',v.name)}${input('lot','Lot · facultatif',v.lot)}${input('place','Lieu · facultatif',v.place)}</div>`:''}
  ${input('date',v?'Date de vaccination':'Date de prélèvement',state.date,'','date')}${profile()}
- ${v?'':`<div class="warn">Comparez chaque valeur, unité et date au document original. La lecture peut omettre des lignes ou des virgules. Les intervalles viennent du bilan.</div>
+ ${v?'':`<div class="review-summary"><strong>${state.rows.length} analyse${state.rows.length>1?'s':''} à vérifier</strong><span>${state.rows.filter(r=>!match(r.name,r.unit)?.code).length} sans correspondance Santé</span></div><div class="warn">Comparez chaque valeur, unité et date au document original. La lecture peut omettre des lignes ou des virgules. Les intervalles viennent du bilan.</div>
  ${missed.length?`<details><summary>${missed.length} ligne${missed.length>1?'s':''} non importée${missed.length>1?'s':''}</summary><p class="small">Corrigez les lignes utiles en séparant les colonnes par des points-virgules. Retirez les autres.</p><textarea id="repair" aria-label="Lignes non importées" spellcheck="false">${esc(missed.join('\n'))}</textarea><button data-action="repair" class="link">Relire les lignes corrigées</button></details>`:''}
  <div class="line"><h3>${state.rows.length} résultat${state.rows.length>1?'s':''}</h3>${btn('sort','Grouper par catégorie','link')}</div>
  <datalist id="units">${[...new Set(catalog.flatMap(c=>c.units))].map(x=>opt(x,x)).join('')}</datalist>
@@ -142,8 +170,9 @@ function review(){
 }
 panel.oninput=e=>{
  const el=e.target,k=el.name,row=el.closest('[data-row]'),v=state.vax
+ if(el.dataset.entry){entry[el.dataset.entry]=el.value;return}
  if(!k)return
- if(row){const r=state.rows[row.dataset.row];r[k]=el.value;row.querySelector('small').textContent=meta(r)}
+ if(row){const r=state.rows[row.dataset.row];r[k]=el.value;row.querySelector('small').textContent=meta(r);const count=$('.review-summary span');if(count)count.textContent=state.rows.filter(x=>!match(x.name,x.unit)?.code).length+' sans correspondance Santé'}
  else if(k==='date')state.date=el.value
  else if(v&&['kind','lot','place','product'].includes(k))v[k==='product'?'name':k]=el.value
  else {state.person[k]=el.value;const summary=el.closest('details')?.querySelector('summary');if(summary)summary.textContent='Identité · '+(hasHealthIdentity(state.person)?'renseignée':'nécessaire pour Santé')}
@@ -152,6 +181,7 @@ panel.oninput=e=>{
  save()
 }
 panel.onchange=e=>{
+ if(e.target.dataset.entry){entry[e.target.dataset.entry]=e.target.value;return}
  if(e.target.id==='remember'||e.target.id==='identity'){
   remember=$('#remember').checked
   identity=remember&&$('#identity').checked
@@ -217,14 +247,16 @@ async function download(shc){
   notice('Fichier préparé sur cet appareil. Vérifiez vos téléchargements.',true)
  }catch(e){alertUser(e.message||'Export indisponible sur ce navigateur.')}
 }
-const promptText='Transcris les résultats de ce compte rendu sans les interpréter. Indique la date de prélèvement au format AAAA-MM-JJ sur une première ligne commençant par « Date de prélèvement ». Produis ensuite un tableau Markdown à quatre colonnes Analyse | Résultat | Unité | Référence. Conserve les décimales, signes et unités. Pour les résultats qualitatifs, écris — comme unité. Ne retranscris ni identité ni antériorités. N’invente rien. Signale les éléments illisibles après le tableau.'
+const promptText='Transcris uniquement les résultats de ce compte rendu, sans interprétation. Commence par « Date de prélèvement : AAAA-MM-JJ » (date réelle du bilan). Puis fournis un tableau Markdown à 4 colonnes : Analyse | Résultat | Unité | Valeurs de référence. Une analyse par ligne. Reproduis exactement les noms, résultats, décimales, signes et unités du document, sans conversion. Pour un résultat qualitatif, écris — dans la colonne unité. Laisse la référence vide si absente. Ne mélange pas les résultats antérieurs. Ne retranscris aucune identité et n’invente aucune valeur. Signale les éléments illisibles à part. Ne mets pas le tableau dans un bloc de code.'
 const info={
+ ocrInfo:()=>show('Le moteur de scan intégré',`<div class="good">${icon('shield')}Tesseract.js 6.0.1 · Reconnaissance optique locale</div><h3>Quelle IA lit le document ?</h3><p>Tesseract utilise un réseau neuronal LSTM entraîné à reconnaître les caractères. Le modèle français est inclus dans BilanLocal et s’exécute dans votre navigateur, sans ChatGPT, Ollama ou API distante.</p><h3>Et les PDF ?</h3><p>PDF.js récupère directement le texte lorsqu’il est disponible. Si le texte n’est pas exploitable ou si le PDF est scanné, Tesseract lit l’image. BilanLocal associe ensuite les résultats aux analyses de son catalogue grâce à des règles locales.</p><h3>Ce que le moteur ne fait pas</h3><p>Il n’interprète pas vos résultats médicaux et peut mal lire certains caractères, unités ou colonnes. Vérifiez le bilan avant l’ajout. La lecture est gratuite et fonctionne hors ligne une fois la page chargée.</p>`),
+
  privacy:()=>show('Traitement local',`<div class="good">${icon('shield')}Lecture, vérification et création des fichiers sur cet appareil.</div>
  <h3>Que voit l’hébergeur ?</h3><p>Il reçoit les requêtes de chargement et de mise à jour de l’application, dont votre adresse IP. Le code de BilanLocal ne transmet ni document ni résultat. Les outils de lecture sont intégrés. Aucun traceur ni publicité. Le lien d’ajout utilise le fragment d’URL (après #) : le navigateur ne transmet pas les résultats au serveur HTTP d’Apple. Santé reçoit la carte et peut vérifier son émetteur selon ses propres règles.</p>
  <h3>Faites le test</h3><p>${offline?'Le mode hors ligne est prêt.':'Gardez la page ouverte une fois chargée.'} Activez le mode avion, importez un exemple et préparez-le sans vous reconnecter. L’ouverture et la vérification dans Santé dépendent d’iOS.</p>
  <h3>Ce qui reste sur l’appareil</h3><p>Le document est lu en mémoire. Par défaut, aucun brouillon n’est sauvegardé par l’app. Si vous activez la mémoire locale, le brouillon reste en clair dans ce navigateur jusqu’à son effacement. Les autres pages du même domaine peuvent y avoir accès.</p>
  <p>Les extensions, claviers connectés, traductions, sauvegardes système, services d’IA externes et destinations d’export ont leurs propres règles. « Effacer » ne supprime pas les fichiers téléchargés.</p>`),
- help:()=>show('Guide de BilanLocal',`<h3>1. Importez un seul prélèvement</h3><p>Choisissez un PDF ou photographiez votre bilan. Le moteur OCR neuronal intégré lit le document automatiquement sans connexion. Vous pouvez aussi saisir vos valeurs ou coller un tableau. Vous pouvez sélectionner plusieurs pages d’un même bilan. Si un PDF scanné passe mal, forcez la lecture optique.</p>
+ help:()=>show('Guide de BilanLocal',`<h3>1. Importez un seul prélèvement</h3><p>Choisissez un PDF ou photographiez votre bilan. Tesseract.js reconnaît le texte des scans sur votre appareil, tandis que PDF.js lit le texte des PDF natifs. Pour une saisie à la main, choisissez une analyse et recopiez son résultat. Si vous utilisez une autre IA, copiez nos consignes et collez le tableau obtenu. Vous pouvez sélectionner plusieurs pages d’un même bilan. Si un PDF scanné passe mal, forcez la lecture optique.</p>
  <h3>2. Relisez le document</h3><p>Une valeur comme 0,92 reste 0,92. Vérifiez les virgules, les unités, les doublons et les lignes absentes. Le code LOINC dépend de l’analyse et de l’unité. Une ligne libre vous permet d’ajouter une analyse manquante.</p>
  <h3>3. Ajoutez à Santé</h3><p>Renseignez votre identité, vérifiez les lignes et touchez Ajouter à Apple Santé sur iPhone. Confirmez dans Santé. La carte personnelle est non certifiée et son import dépend d’iOS. Le JSON FHIR reste disponible en secours.</p>
  <details><summary>Comment lire les intervalles ?</summary><p>La comparaison se limite aux bornes numériques indiquées dans votre bilan. Aucun diagnostic n’est établi. Gardez votre document original.</p></details>
@@ -233,14 +265,14 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.1 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.1 · Scan IA simplifié, caméra, transfert direct Apple Santé, signature personnelle adaptée et export JSON.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.2 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.2 · Moteur OCR identifié, saisie guidée analyse par analyse, import d’un texte obtenu avec une autre IA. Le transfert direct Apple Santé reste identique à la version 1.1.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
 }
 function confirmReset(v=false){
- if(!state.rows.length&&!state.person.name&&!state.person.family&&!state.person.given&&!state.person.birth&&!state.person.gender&&!state.date&&!state.vax&&!raw&&!remember&&!sel.size){reset(v);return}
+ if(!state.rows.length&&!state.person.name&&!state.person.family&&!state.person.given&&!state.person.birth&&!state.person.gender&&!state.date&&!state.vax&&!raw&&!remember&&entry.index===null&&!entry.query){reset(v);return}
  show('Effacer le brouillon ?',`<p>Cette action supprime les informations en cours et leur éventuelle sauvegarde locale. Vos téléchargements restent intacts.</p><div class="actions">${btn('close','Annuler','secondary')}${btn(v?'newVax':'new','Effacer et continuer','main')}</div>`)
 }
 document.addEventListener('click',async e=>{
@@ -259,19 +291,24 @@ document.addEventListener('click',async e=>{
  case 'browse':$('#file').click();break
  case 'camera':$('#camera').click();break
  case 'prompt':info.prompt();break
- case 'copy':try{await navigator.clipboard.writeText(promptText);b.textContent='Consigne copiée'}catch{$('#prompt').select();b.textContent='Texte sélectionné · Copier'}break
- case 'sample':raw='Date de prélèvement : 2025-02-10\n| Analyse | Résultat | Unité | Référence |\n| --- | --- | --- | --- |\n| Glycémie à jeun | 0,92 | g/L | 0,70 - 1,10 |\n| Hémoglobine | 14,1 | g/dL | 12 - 16 |\n| CRP | <1 | mg/L | <5 |';demo=true;ingest();break
+ case 'copy':try{await navigator.clipboard.writeText(promptText);b.textContent='Consignes copiées ✓'}catch{info.prompt();$('#prompt').select()}break
+ case 'clipboard':try{const t=await navigator.clipboard.readText();if(t.trim()){raw=t;if(!state.rows.length)demo=false;render();$('#raw').focus()}else alertUser('Le presse-papiers est vide. Copiez le texte de votre bilan ou utilisez un appui long pour le coller.')}catch{$('#raw').focus();notice('Collez votre texte dans le champ (appui long sur téléphone).')}break
+ case 'clear-text':raw='';if(!state.rows.length)demo=false;render();break
+ case 'sample':raw='Date de prélèvement : 2025-02-10\n| Analyse | Résultat | Unité | Référence |\n| --- | --- | --- | --- |\n| Glycémie à jeun | 0,92 | g/L | 0,70 - 1,10 |\n| Hémoglobine | 14,1 | g/dL | 12 - 16 |\n| CRP | <1 | mg/L | <5 |';demo=true;render();notice('Exemple fictif chargé. Touchez Importer les résultats pour essayer.',true);break
  case 'repair':{
   const result=parse($('#repair').value)
   if(result.conflict||result.date&&state.date&&state.date!==result.date)return alertUser('Vérifiez les dates de prélèvement.')
   if(!result.rows.length&&result.skipped.length)return alertUser('Utilisez la forme Analyse ; Résultat ; Unité ; Référence.')
   missed=result.skipped;state.rows.push(...result.rows);save();render();break
  }
- case 'parse':ingest();break
- case 'choose':sel.has(i)?sel.delete(i):sel.add(i);choices();break
- case 'add':for(const n of sel){const c=catalog[n];state.rows.push({...blank(),name:c.name,unit:c.units[0]})}sel.clear();stage=2;save();render(true);break
- case 'return':stage=2;render(true);break
- case 'more':stage=1;method='edit';render(true);break
+ case 'parse':if(!raw.trim())return alertUser('Collez le texte ou le tableau de votre bilan dans le champ.');ingest();break
+ case 'choose':{const c=catalog[i];entry={...freshEntry(),index:i,name:c.name,unit:c.units.length===1?c.units[0]:''};render();$('#entry-value').focus();break}
+ case 'manual-custom':entry={...freshEntry(),index:-1,name:entry.query};render();$('#entry-name').focus();break
+ case 'manual-change':entry=freshEntry();render();$('#query').focus();break
+ case 'manual-add':addManual();break
+ case 'manual-remove':state.rows.splice(i,1);save();render();break
+ case 'return':if(stage===1&&method==='edit'&&entry.index!==null&&(entry.value||entry.ref))return alertUser('Ajoutez d’abord l’analyse en cours à votre bilan, ou choisissez Changer pour l’annuler.');stage=2;render(true);break
+ case 'more':stage=1;method='edit';entry=freshEntry();render(true);break
  case 'blank':state.rows.push(blank());stage=2;save();render();$('.record:last-child input').focus();break
  case 'sort':state.rows.sort((a,b)=>(match(a.name,a.unit)?.group||'ZZ').localeCompare(match(b.name,b.unit)?.group||'ZZ','fr'));save();render();break
  case 'remove':state.rows.splice(i,1);save();render();break

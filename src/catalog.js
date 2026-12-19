@@ -72,7 +72,7 @@ Oméga 6||%
 #Fonction rénale
 Créatinine|2160-0|mg/L mg/dL|creatininemie,creatinine serum
 Créatinine (molaire)|14682-9|µmol/L|creatinine,creatininemie,creatinine serum
-DFG CKD-EPI|62238-1|mL/min/1,73m²|dfg estime par ckd epi,ckd epi
+DFG CKD-EPI|62238-1|mL/min/1,73m²|dfg estime par ckd epi,ckd epi,estimation du dfg selon la formule ckd epi
 DFG MDRD||mL/min/1,73m²
 Clairance de la créatinine||mL/min
 Urée|3091-6|g/L mg/dL mg/L|uree sanguine
@@ -81,8 +81,8 @@ Acide urique|3084-1|mg/L mg/dL|uricemie
 Acide urique (molaire)|14933-6|µmol/L|uricemie,acide urique
 Cystatine C|33863-2|mg/L
 #Foie et pancréas
-ALAT|1742-6|U/L UI/L|alat sgpt,sgpt,gpt,transaminases alat,tgp
-ASAT|1920-8|U/L UI/L|asat sgot,sgot,got,transaminases asat,tgo
+ALAT|1742-6|U/L UI/L|alat sgpt,sgpt,gpt,transaminases alat,tgp,alat transaminases tgp
+ASAT|1920-8|U/L UI/L|asat sgot,sgot,got,transaminases asat,tgo,asat transaminases tgo
 Gamma-GT|2324-2|U/L UI/L|ggt,gamma glutamyl transferase,gamma gt
 Phosphatases alcalines|6768-6|U/L UI/L|pal
 Bilirubine totale|1975-2|mg/L mg/dL
@@ -97,8 +97,8 @@ LDH|2532-0|U/L UI/L|lactate deshydrogenase
 Ammoniémie||µmol/L
 Cholinestérase||U/L
 #Ionogramme et minéraux
-Sodium|2951-2|mmol/L|natremie,na
-Potassium|2823-3|mmol/L|kaliemie,k
+Sodium|2951-2|mmol/L|natremie,na,sodium plasmatique,sodium serique
+Potassium|2823-3|mmol/L|kaliemie,k,potassium plasmatique,potassium serique
 Chlorures|2075-0|mmol/L|chlore,chloremie,chlorure
 Bicarbonates|1963-8|mmol/L|reserve alcaline
 Calcium|17861-6|mg/L mg/dL|calcemie

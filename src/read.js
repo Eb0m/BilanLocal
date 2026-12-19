@@ -3,6 +3,7 @@ import {gunzipSync} from 'fflate'
 import {needsOpticalRead,combinePageReadings,reconcilePdfPage,parse,metricKey,match,reference,analysisGroups,isDifferentialPercent,isReadableReference} from './core.js'
 import {needsVaccineOptical,combineVaccineReadings} from './vaccines.js'
 import {pdfTextLines as lines} from './pdf-layout.js'
+import {letterboxBounds} from './image-layout.js'
 const data=/*BINARY*/{}
 const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0))
 const jsURL=name=>URL.createObjectURL(new Blob([gunzipSync(bytes(data[name]))],{type:'text/javascript'}))
@@ -363,12 +364,42 @@ export async function readFiles(files,notify,force,vaccine=false){
        const img=new Image(),url=URL.createObjectURL(file)
        try{
          img.src=url;await img.decode()
-         const c=document.createElement('canvas'),s=Math.min(force?2.5:2,(force?2800:2400)/Math.max(img.width,img.height))
-         c.width=img.width*s;c.height=img.height*s
+         // Phone screenshots often place an entire small document between
+         // black bands. Crop only confirmed uniform letterbox margins before
+         // resizing for OCR; keep the original file for review. Vaccines
+         // retain their existing image pipeline.
+         let top=0,height=img.height
+         if(!vaccine){
+           const thumb=document.createElement('canvas')
+           try{
+             const scale=Math.min(1,320/img.width,800/img.height)
+             thumb.width=Math.max(1,Math.round(img.width*scale));thumb.height=Math.max(1,Math.round(img.height*scale))
+             const ctx=thumb.getContext('2d',{willReadFrequently:true})
+             ctx.drawImage(img,0,0,thumb.width,thumb.height)
+             const bounds=letterboxBounds(ctx.getImageData(0,0,thumb.width,thumb.height))
+             if(bounds){top=Math.floor(bounds.top*img.height/thumb.height);height=Math.min(img.height,Math.ceil(bounds.bottom*img.height/thumb.height))-top}
+           }finally{thumb.width=thumb.height=1}
+         }
+         const trimmed=height!==img.height
+         const c=document.createElement('canvas'),s=Math.min(force||trimmed?2.5:2,(force||trimmed?2800:2400)/Math.max(img.width,height))
+         c.width=Math.max(1,trimmed?Math.round(img.width*s):Math.floor(img.width*s));c.height=Math.max(1,trimmed?Math.round(height*s):Math.floor(height*s))
          const ctx=c.getContext('2d')
-         ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height)
+         ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);if(trimmed)ctx.imageSmoothingQuality='high';ctx.drawImage(img,0,top,img.width,height,0,0,c.width,c.height)
          try{
-          const recognized=await scan(c,img),pageNotes=[...(recognized.notes||[])]
+          let recognized=await scan(c,trimmed?null:img)
+          // A second independent raster size can recover a character or
+          // column lost at the first scale. Compare results, don't overwrite.
+          if(trimmed&&needsOpticalRead(recognized.text)){
+            const alt=document.createElement('canvas'),ratio=Math.min(2,2400/Math.max(img.width,height))
+            alt.width=Math.round(img.width*ratio);alt.height=Math.round(height*ratio)
+            try{
+              const ctx=alt.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,alt.width,alt.height);ctx.imageSmoothingQuality='high'
+              ctx.drawImage(img,0,top,img.width,height,0,0,alt.width,alt.height)
+              const second=await scan(alt),mixed=combinePageReadings(recognized.text,second.text)
+              recognized={...recognized,text:mixed.text,notes:[...recognized.notes,...mixed.notes],issues:[...recognized.issues,...second.issues,...(mixed.issues||[])]}
+            }finally{alt.width=alt.height=1}
+          }
+          const pageNotes=[...(recognized.notes||[])]
           if(recognized.confidence!==null&&recognized.confidence<85)pageNotes.push('Reconnaissance optique incertaine sur cette photo : vérifiez particulièrement les caractères et les chiffres.')
           if(!vaccine&&/ant[ée]riorit[ée]|r[ée]sultats? ant[ée]rieurs?|historique des r[ée]sultats/i.test(recognized.text))pageNotes.push('Des résultats antérieurs sont mentionnés : vérifiez la colonne du prélèvement actuel.')
           notes.push(...pageNotes.map(note=>'Document '+(fileIndex+1)+' · '+note))

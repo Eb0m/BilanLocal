@@ -2,7 +2,7 @@ import {matchVaccine,vaccineDate} from './vaccines.js'
 import {catalog} from './catalog.js'
 import {deflateSync} from 'fflate'
 export const norm=s=>s.toLowerCase().replace(/œ/g,'oe').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9%]+/g,' ').trim()
-const unitKey=u=>u.trim().replace(/μ|u(?=[gmLlUI])/g,'µ').replace(/³/g,'3').replace(/\s/g,'').replace(/litre/i,'L').replace(/l$/i,'L').replace(/^giga\/L$/i,'G/L').replace(/^tera\/L$/i,'T/L').replace(/^x10[E^]3\/µL$/i,'G/L').replace(/^x10[E^]6\/µL$/i,'T/L').replace(/^(m|µ)?IU\//i,(_,p='')=>p+'UI/')
+const unitKey=u=>u.trim().replace(/μ|u(?=[gmLlUI])/g,'µ').replace(/³/g,'3').replace(/\s/g,'').replace(/^ml\/min\/1[.,]73m[2²]$/i,'mL/min/1,73m²').replace(/litre/i,'L').replace(/l$/i,'L').replace(/^giga\/L$/i,'G/L').replace(/^tera\/L$/i,'T/L').replace(/^x10[E^]3\/µL$/i,'G/L').replace(/^x10[E^]6\/µL$/i,'T/L').replace(/^(m|µ)?IU\//i,(_,p='')=>p+'UI/')
 const normalizedCatalog=catalog.map(c=>({item:c,aliases:c.aliases.map(norm),units:c.units.map(unitKey)}))
 export function match(name,unit){
  const key=norm(name),u=unitKey(unit)
@@ -81,7 +81,7 @@ export function parse(text,{contextRows=[]}={}){
  const rows=[],skipped=[]
  let date='',conflict=false
  for(const page of String(text).split('\f')){
-  let previous=null
+  let previous=null,unreadCreatinine=null
   const pageStart=rows.length
   const englishTable=/test\s+name\s+result\s+reference\s+range|test values\s+lab\s*:/i.test(page)
   // A table with several date headers and blank cells cannot be flattened
@@ -95,12 +95,22 @@ export function parse(text,{contextRows=[]}={}){
    s=cleanAccreditation(s).replace(/\s*:\s*(?=[<>≤≥+−-]?[0-9.,])/,' ').replace(/;\s*(?:©)?\s*$/,'')
    if(/^\d{1,2}[-–/.]\d{1,2}[-–/.]\d{4}$/.test(s))continue // unlabeled historical date: never use as the draw date
    if(!s||/^[| :\-]+$/.test(s)||/^\|?\s*(analyse|paramètre|examen)\s*[|;\t]/i.test(s))continue
-   const prior=previous;previous=null
+   const prior=previous,priorCreatinine=unreadCreatinine;previous=null;unreadCreatinine=null
    if(isHeading(s)||/^valid[ée] par\s+.+\s+page\s+\d+\s+(?:sur|\/)\s*\d+$/i.test(s))continue
    if(/^à confirmer \(lectures /i.test(s)){skipped.push(raw);continue}
    const dates=[...s.matchAll(/(?:pr[ée]l[èe]v(?:[ée]s?|ement)|date du bilan)(?: le)?\s*:?\s*(\d{4}-\d\d-\d\d|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})/gi)]
    if(dates.length){for(const d of dates){const valid=vaccineDate(d[1].replace(/^(\d{1,2})-(\d{1,2})-(\d{4})$/,'$1/$2/$3'));if(!valid){skipped.push(raw);continue}if(date&&date!==valid)conflict=true;date=valid}continue}
    if(/^(?:date de naissance|sexe|nom|patient)\s*:/i.test(s))continue
+   // When OCR damages the micro symbol in a named creatinine row, a
+   // directly adjacent, explicitly printed alternate mass result can be
+   // recovered. No conversion or decimal reconstruction is performed.
+   if(priorCreatinine){
+    const alt=s.match(/^\(m[ée]thode enzymatique\)\s+([0-9]+(?:[.,][0-9]+)?)\s+(mg\/L|mg\/dL)\s*(.*)$/i)
+    if(alt&&match(priorCreatinine.name,alt[2])?.code==='2160-0'){
+     rows.push({name:priorCreatinine.name,value:alt[1],unit:match(priorCreatinine.name,alt[2]).units.find(u=>unitKey(u)===unitKey(alt[2])),ref:isolateReference(alt[3]),original:priorCreatinine.raw+'\n'+raw,reviewWarnings:['Valeur retrouvée dans la seconde unité imprimée : vérifiez l’original.']})
+     continue
+    }
+   }
    const dual=s.match(dualLine)
    if(dual){
     const [,name,percent,value,rawUnit,ref]=dual,unit=rawUnit.replace(/\s/g,'')
@@ -188,7 +198,10 @@ export function parse(text,{contextRows=[]}={}){
     }else [,name,value,unit,ref]=hit
     potentialIDR=!!name&&norm(name).replace(/ /g,'')==='ldr'&&unit==='%'
     potentialVGMUnit=!!name&&match(name,'fL')?.code==='787-2'&&/^[il1]L$/i.test(unit||'')&&!match(name,unit)
-    if(!unit||(!match(name,unit)&&!potentialIDR&&!potentialVGMUnit)){skipped.push(raw);continue}
+    if(!unit||(!match(name,unit)&&!potentialIDR&&!potentialVGMUnit)){
+     if(name&&unit&&match(name,'µmol/L')?.code==='14682-9'&&/^[jyiu]{1,3}mol\/L$/i.test(unit)&&numeric.test(normalizeNumber(value)))unreadCreatinine={name,raw}
+     skipped.push(raw);continue
+    }
    }
    value=normalizeNumber(value)
    if(!name||!value||!isValid(value)||!unit||name.length>120||unit.length>36){skipped.push(raw);continue}
@@ -326,7 +339,7 @@ export function combinePageReadings(native,optical,{force=false,verifiedPDF=fals
    if(existing.length){
      if(!existing.some(x=>equalResult(x,r))){
        notes.push('Lecture différente pour '+r.name+' ('+r.unit+') : vérifiez la valeur sur l’original.')
-       for(const x of existing)issues.push({key:metricKey(x),message:verifiedPDF?'Deux lectures différentes : '+(visualFirst?'rendu '+x.value+' '+x.unit+' · texte '+r.value+' '+r.unit:'texte '+x.value+' '+x.unit+' · rendu '+r.value+' '+r.unit)+'. Vérifiez l’original.':'Valeur différente entre PDF et OCR'})
+       for(const x of existing)issues.push({key:metricKey(x),message:verifiedPDF?'Deux lectures différentes : '+(visualFirst?'rendu '+x.value+' '+x.unit+' · texte '+r.value+' '+r.unit:'texte '+x.value+' '+x.unit+' · rendu '+r.value+' '+r.unit)+'. Vérifiez l’original.':'Deux lectures différentes : '+x.value+' '+x.unit+' / '+r.value+' '+r.unit+'. Vérifiez l’original.'})
      }
      else for(const x of existing){
        const aRef=reference(x),bRef=reference(r),sameUnit=unitKey(x.unit)===unitKey(r.unit)

@@ -24,15 +24,28 @@ export function sourceFlags(row,pages){
   for(const issue of p.issues||[])if(issue.key===metricKey(row))result.push(issue.message)
  return [...new Set(result)]
 }
+// Keep the acknowledgement bound to these exact fields and the observed
+// OCR warnings. A later modification or conflicting reread invalidates it.
+const readingSignature=(row,flags)=>JSON.stringify([row.name,row.value,row.unit,row.ref,[...flags].sort()])
+function readingProblems(row,rows,pages,counts){
+ const reading=sourceFlags(row,pages),blocking=[],item=match(row.name,row.unit)
+ if(row.suggestion&&row[row.suggestion.field]===row.suggestion.from)blocking.push(row.suggestion.message)
+ if(!row.name.trim()||!isValid(row.value)||!row.unit.trim()||(!/\d/.test(row.value)&&row.unit!=='—'))blocking.push('Nom, valeur ou unité à compléter')
+ else if(!item?.code)blocking.push('Correspondance Santé non trouvée')
+ if(row.name&&row.unit&&(counts?counts.get(analysisKey(row))>1:rows.some(r=>r!==row&&sameAnalysis(r,row))))blocking.push('Doublon possible')
+ if(row.ref&&/\d/.test(row.ref)&&!isReadableReference(row.ref))blocking.push('Référence à comparer au document')
+ if(row.original&&!row.ref&&!isDifferentialPercent(row)&&['Hémogramme','Formule leucocytaire'].includes(item?.group))reading.push('Référence non lue : vérifiez si elle figure sur le document.')
+ return {reading,blocking}
+}
+export function acknowledgeAnalysis(row,rows,pages){
+ const {reading,blocking}=readingProblems(row,rows,pages)
+ if(blocking.length||!reading.length)return false
+ row.readingAcknowledged=readingSignature(row,reading)
+ return true
+}
 export function analysisFlags(row,rows,pages,counts){
- const flags=sourceFlags(row,pages),item=match(row.name,row.unit)
- if(row.suggestion&&row[row.suggestion.field]===row.suggestion.from)flags.push(row.suggestion.message)
- if(!row.name.trim()||!isValid(row.value)||!row.unit.trim()||(!/\d/.test(row.value)&&row.unit!=='—'))flags.push('Nom, valeur ou unité à compléter')
- else if(!item?.code)flags.push('Correspondance Santé non trouvée')
- if(row.name&&row.unit&&(counts?counts.get(analysisKey(row))>1:rows.some(r=>r!==row&&sameAnalysis(r,row))))flags.push('Doublon possible')
- if(row.ref&&/\d/.test(row.ref)&&!isReadableReference(row.ref))flags.push('Référence à comparer au document')
- if(row.original&&!row.ref&&!row.manuallyEdited&&!isDifferentialPercent(row)&&['Hémogramme','Formule leucocytaire'].includes(item?.group))flags.push('Référence non lue : vérifiez si elle figure sur le document.')
- return flags
+ const {reading,blocking}=readingProblems(row,rows,pages,counts)
+ return [...blocking,...(row.readingAcknowledged===readingSignature(row,reading)?[]:reading)]
 }
 export function vaccineFlags(row,rows,pages,today,birth=''){
  const flags=sourceFlags(row,pages)
@@ -49,11 +62,11 @@ export function mergeReread(current, incoming){
   if(existing.length){
    const x=existing[0]
    if(existing.length===1&&!x.manuallyEdited&&!x.ref&&r.ref&&isReadableReference(r.ref)&&x.value.trim().replace(',','.')===r.value.trim().replace(',','.')&&incoming.filter(y=>sameAnalysis(y,r)).length===1){
-    rows[rows.indexOf(x)]={...x,ref:r.ref,reviewWarnings:[...new Set([...(x.reviewWarnings||[]),'Référence retrouvée lors de la relecture : vérifiez l’original.'])],sourceRefs:[...new Set([...(x.sourceRefs||[]),...(r.sourceRefs||[])])]}
+    rows[rows.indexOf(x)]={...x,ref:r.ref,readingAcknowledged:undefined,reviewWarnings:[...new Set([...(x.reviewWarnings||[]),'Référence retrouvée lors de la relecture : vérifiez l’original.'])],sourceRefs:[...new Set([...(x.sourceRefs||[]),...(r.sourceRefs||[])])]}
     continue
    }
    if(!existing.some(x=>x.value.trim().replace(',','.')===r.value.trim().replace(',','.')&&x.ref.trim()===r.ref.trim())){
-    for(const x of existing)rows[rows.indexOf(x)]={...x,rereadConflict:true}
+    for(const x of existing)rows[rows.indexOf(x)]={...x,rereadConflict:true,readingAcknowledged:undefined}
     notes.push('Nouvelle lecture différente pour '+r.name+' : valeur actuelle conservée. Comparez au document original.')
    }
   }else if(match(r.name,r.unit)?.code&&incoming.filter(x=>sameAnalysis(x,r)).length===1){
@@ -78,7 +91,7 @@ export function mergeRepair(current,incoming){
    if(!existing.length){rows.push(r);continue}
    if(existing.length===1&&comparable(existing[0].value)===comparable(r.value))continue
    conflicts.push(r.original)
-   for(const x of existing)rows[rows.indexOf(x)]={...x,rereadConflict:true}
+   for(const x of existing)rows[rows.indexOf(x)]={...x,rereadConflict:true,readingAcknowledged:undefined}
  }
  return {rows,conflicts:[...new Set(conflicts)]}
 }

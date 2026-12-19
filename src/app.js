@@ -1,7 +1,7 @@
 import {catalog} from './catalog.js'
 import {norm,match,parse,isValid,reference,bundle,card,healthLink,hasHealthIdentity,analysisGroups,healthRows,isDifferentialPercent,compactAnalysisRows,exportRows} from './core.js'
 import {readFiles,previewPage} from './read.js'
-import {attachSources,analysisFlags,vaccineFlags,analysisKey,mergeReread,mergeRepair} from './review.js'
+import {attachSources,analysisFlags,acknowledgeAnalysis,vaccineFlags,analysisKey,mergeReread,mergeRepair} from './review.js'
 import {vaccines,matchVaccine,vnorm,blankShot,vaccineDate,parseVaccinations} from './vaccines.js'
 const $=s=>document.querySelector(s),panel=$('#panel'),dialog=$('#modal')
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
@@ -506,7 +506,8 @@ function labEditorContent(){
    ${i!=null?`<button class="link danger lab-remove" data-action="lab-remove" data-i="${i}">${icon('trash')}Retirer cette mesure</button>`:''}
   </div>`
  }).join('')}
- <div class="lab-edit-actions"><button class="main" data-action="lab-save">Enregistrer</button><button class="secondary" data-action="lab-cancel">Annuler</button></div></div>`
+ ${labEditor.indices.some(i=>i!=null&&flagsFor(state.rows[i]).length)?'<p class="small">Comparez le résultat, l’unité et la référence à l’original avant de les vérifier.</p>':''}
+ <div class="lab-edit-actions"><button class="main" data-action="lab-save">${labEditor.indices.some(i=>i!=null&&flagsFor(state.rows[i]).length)?'Enregistrer et vérifier':'Enregistrer'}</button><button class="secondary" data-action="lab-cancel">Annuler</button></div></div>`
 }
 function labGroupRow(g,flags){
  const {index:i}=g,r=state.rows[i],item=match(r.name,r.unit)
@@ -611,6 +612,7 @@ function saveLab({renderAfter=true,explicit=true}={}){
  }
  const next=[...state.rows]
  drafts.forEach((r,j)=>{
+  if(!equalLabFields(r,labEditor.baselines[j]))delete r.readingAcknowledged
   if(!pendingSuggestion(r))delete r.suggestion
   if(r.autoCorrection&&r[r.autoCorrection.field]!==r.autoCorrection.value)delete r.autoCorrection
   r.manuallyEdited=true
@@ -623,6 +625,12 @@ function saveLab({renderAfter=true,explicit=true}={}){
  })
  const keys=next.map(analysisKey)
  if(drafts.some(r=>keys.filter(k=>k===analysisKey(r)).length>1))return fail('Cette mesure existe déjà. Modifiez la ligne existante plutôt que de créer un doublon.')
+ // Explicitly saving a flagged line confirms the displayed transcription
+ // against the source. Automatic saving on navigation does not confirm it.
+ if(explicit)drafts.forEach((r,j)=>{
+  const i=next.indexOf(r),original=state.rows[indices[j]]
+  if(i>=0&&original&&flagsFor(original).length)acknowledgeAnalysis(r,next,sourcePages)
+ })
  state.rows=compactAnalysisRows(next);labEditor=null;prepared=null;save()
  if(renderAfter)render()
  return true
@@ -635,7 +643,7 @@ function review(){
   <div class="line lab-review-title"><div><h2>Vérifier mon bilan</h2><p class="small">${exportCount} résultat${exportCount!==1?'s':''} pour Apple Santé</p></div>${btn('reset','Effacer','danger','trash')}</div>
   <div class="lab-date">${input('date','Date de prélèvement',state.date,'','date')}${!state.date?'<p class="small">Recopiez la date du prélèvement actuel, pas celle des antériorités.</p>':''}</div>
   ${profile()}
-  <div class="lab-alert"><strong>Vérifiez les valeurs avec votre document original.</strong></div>
+  <div class="lab-alert"><strong>Comparez les résultats, unités et éventuelles lignes manquantes à l’original.</strong></div>
   ${sourcePanel(false)}
   ${missingAbsolute.length?`<p class="small lab-missing-note">${missingAbsolute.length===1?'Une concentration n’a pas été lue.':missingAbsolute.length+' concentrations n’ont pas été lues.'} Les lignes à compléter ne seront pas ajoutées à Santé.</p>`:''}
   ${priority?`<div class="lab-tools"><span id="attention-count" class="small">${priority} à vérifier en priorité</span><button class="link" data-action="attention" aria-pressed="${labPriority}">${labPriority?'Par catégorie':'Priorité'}</button></div>`:''}
@@ -750,8 +758,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.9.2 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.9.3 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)

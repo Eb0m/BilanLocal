@@ -20,7 +20,7 @@ button,.btn{cursor:pointer;display:inline-flex;align-items:center;justify-conten
 button:hover,.btn:hover{background:#e8efff;color:var(--blue)}
 button:disabled{opacity:.48;cursor:default}
 :focus-visible{outline:3px solid #6395fc;outline-offset:3px}
-.brand{font-size:23px;font-weight:750;letter-spacing:-.9px;gap:0;padding:0}
+.brand{font-size:23px;font-weight:750;letter-spacing:-.9px;gap:0;padding:6px 12px;border-radius:14px;white-space:nowrap;flex-shrink:0}
 .brand span,em,.active,.link{color:var(--blue);font-style:normal}
 .brand img{width:37px;margin-right:9px}
 nav{gap:4px;color:var(--muted)}
@@ -101,7 +101,7 @@ progress{width:80%;accent-color:var(--blue)}
 @media(max-width:720px){
 .wrap{width:92%}.bar{height:auto;flex-wrap:wrap;padding:10px 0 6px;gap:6px}
 nav{order:3;flex:0 0 100%}nav button{flex:1;font-size:14px;min-height:40px}
-.brand{font-size:20px}.brand img{width:32px;margin-right:6px}.badge{font-size:12px;padding:7px 10px;gap:5px}
+.brand{font-size:20px;padding:5px 10px}.brand img{width:32px;margin-right:6px}.badge{font-size:12px;padding:7px 10px;gap:5px}
 #intro{padding:23px 0 21px;position:relative}
 h1{font-size:clamp(25px,6.65vw,40px);width:max-content}.art{position:absolute;width:34%;right:-2%;top:16px}
 #intro p{font-size:15px;line-height:1.45;margin-top:13px;max-width:100%}
@@ -121,7 +121,7 @@ h2{font-size:20px}.below{display:grid;justify-content:center;gap:0;margin:8px 0 
 footer button{padding:6px}dialog{padding:16px}label{font-size:13px}
 }
 @media(min-width:480px) and (max-width:720px){.art{width:27%;top:12px}#intro p{max-width:73%}}
-@media(max-width:365px){.brand{font-size:18px}.badge{padding:6px 7px;font-size:11px}.steps{font-size:12px;gap:3px}.steps b{height:21px;width:21px}.panel{padding:10px}.art{width:30%}.tabs button{font-size:12px}}
+@media(max-width:365px){.brand{font-size:18px;padding:5px 8px}.badge{padding:6px 7px;font-size:11px}.steps{font-size:12px;gap:3px}.steps b{height:21px;width:21px}.panel{padding:10px}.art{width:30%}.tabs button{font-size:12px}}
 
 .health-box{display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:center;border:1px solid #d5dff2;border-radius:16px;padding:15px;background:#f8fbff}
 .health-symbol{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:white;color:#dc315a;font-size:30px}
@@ -386,7 +386,7 @@ footer button{padding:6px}dialog{padding:16px}label{font-size:13px}
 <section id="panel" class="panel"></section>
 <div id="notice" role="status" aria-live="polite"></div>
 <div class="below"><button data-action="privacy"><i data-icon="lock"></i>Comment mes données sont-elles protégées ?</button><button data-action="install"><i data-icon="phone"></i>Installer l’app</button></div>
-<footer><span>BilanLocal · v1.6</span><button data-action="about">À propos et licences</button></footer>
+<footer><span>BilanLocal · v1.6.1</span><button data-action="about">À propos et licences</button></footer>
 </main>
 <dialog id="modal"><div class="modalheader"><h2 id="modalTitle"></h2><button class="icon" data-action="close" aria-label="Fermer"><i data-icon="close"></i></button></div><div id="body"></div></dialog>
 <noscript>Activez JavaScript dans votre navigateur pour exécuter BilanLocal sur cet appareil.</noscript>
@@ -801,8 +801,8 @@ ${df("date","Date de vaccination"+(e?" *":""),f.date,"","date")}
  <p>Les extensions, claviers connect\xE9s, traductions, sauvegardes syst\xE8me, services d\u2019IA externes et destinations d\u2019export ont leurs propres r\xE8gles. \xAB Effacer \xBB ne supprime pas les fichiers t\xE9l\xE9charg\xE9s.</p>`),install:()=>hf("Installer BilanLocal",`<p class="${Pe?"good":"warn"}">${Pe?"Utilisation hors ligne pr\xEAte.":"Page charg\xE9e. La r\xE9ouverture hors ligne n\u2019est pas encore confirm\xE9e."}</p>
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez \xAB Sur l\u2019\xE9cran d\u2019accueil \xBB, puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez \xAB Installer l\u2019application \xBB ou \xAB Ajouter \xE0 l\u2019\xE9cran d\u2019accueil \xBB.</p>
- <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur r\xE9cent. Pour installer l\u2019application web, utilisez HTTPS ou localhost.</p>`),about:()=>hf("\xC0 propos",`<p>BilanLocal 1.6 \xB7 Application ind\xE9pendante en fran\xE7ais, inspir\xE9e de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.6 \xB7 Nouvel accueil, guide interactif avec exemple fictif, et en-t\xEAte stable dans les trois modes d\u2019import.</p>
+ <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur r\xE9cent. Pour installer l\u2019application web, utilisez HTTPS ou localhost.</p>`),about:()=>hf("\xC0 propos",`<p>BilanLocal 1.6.1 \xB7 Application ind\xE9pendante en fran\xE7ais, inspir\xE9e de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.6.1 \xB7 Espacement du logo. Version 1.6 \xB7 Nouvel accueil, guide interactif avec exemple fictif, et en-t\xEAte stable dans les trois modes d\u2019import.</p>
  <p>Contient des codes LOINC\xAE \xA9 Regenstrief Institute, Inc. LOINC est une marque d\xE9pos\xE9e de Regenstrief Institute, Inc. Les libell\xE9s courts sont ceux de BilanLocal. UCUM \xB7 HL7\xAE FHIR\xAE R4 \xB7 SMART Health Cards \xA9 Boston Children\u2019s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels int\xE9gr\xE9s</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, donn\xE9es fran\xE7aises Tesseract, fflate.</p><pre>${o(`pdfjs-dist/LICENSE
 

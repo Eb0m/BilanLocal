@@ -24,7 +24,7 @@ CRP ; <1 ; mg/L ; <5
 ```
 
 - Correction des lignes écartées, contrôle des bornes fournies, absence de conversion automatique, confirmation avant export.
-- Déclaration personnelle de vaccination avec nom du produit, date, lieu et numéro de lot facultatifs. Aucun code produit déduit.
+- Version 1.4 : scan local des carnets, attestations et étiquettes de vaccination, saisie guidée par nom ou maladie cible, import de tableau et plusieurs injections avec dates séparées. Brouillons Analyses et Vaccins indépendants, conservés en mémoire pendant la session (sauvegarde locale facultative par section). Une étiquette seule ne prouve pas une vaccination : la date réelle est obligatoire à la vérification. La lecture ne déduit pas de date à partir de la péremption ; seules les dates explicitement identifiées sont importées, et toutes doivent être relues. La reconnaissance de l’écriture manuscrite ou des tableaux complexes peut être incomplète. Les codes CVX décrivent des types de vaccins ; les correspondances exactes Repevax et Boostrixtetra utilisent ATC J07CA02. Les produits non répertoriés restent sous leur libellé, sans code inventé. La carte personnelle des vaccinations n’est pas un certificat, et sa compatibilité Apple Santé n’a pas été vérifiée sur un iPhone réel.
 - Ajout direct à Apple Santé sur iPhone via le lien universel SMART Health Cards, partage ou enregistrement de secours, export FHIR R4 JSON complet.
 
 ## Limites importantes
@@ -57,6 +57,8 @@ Ouvrir http://127.0.0.1:8080/. Le site statique est généré dans `docs/`. Le f
 Pour GitHub Pages, publier la branche `main` et sélectionner le dossier `/docs` dans **Settings → Pages → Deploy from a branch**. Reconstruire et valider les fichiers de ce dossier après chaque changement du code source. Le site peut aussi être servi tel quel sur un hôte HTTPS statique.
 
 ## Sources et crédits
+
+- [Vaccination Info Service — noms commerciaux des vaccins](https://vaccination-info-service.fr/Generalites-sur-les-vaccinations/Les-vaccins/Les-noms-commerciaux-des-vaccins), [CDC — codes CVX](https://www2a.cdc.gov/vaccines/iis/iisstandards/vaccines.asp?rpt=cvx), [Base de données publique des médicaments](https://base-donnees-publique.medicaments.gouv.fr/), [ATC/DDD](https://atcddd.fhi.no/atc_ddd_index/). Catalogue non exhaustif ; aucun conseil sur les rappels ou les calendriers de vaccination.
 
 - [LOINC](https://loinc.org/license/) © Regenstrief Institute, Inc. LOINC® est une marque déposée de Regenstrief Institute, Inc. Vérification des libellés de codes via [NLM Clinical Tables](https://clinicaltables.nlm.nih.gov/). [UCUM](https://ucum.org/).
 - [Apple — Add to Apple Wallet and Health Guidelines](https://developer.apple.com/wallet/add-to-apple-wallet-health-guidelines/) (lien universel).

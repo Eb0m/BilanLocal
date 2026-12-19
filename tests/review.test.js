@@ -37,3 +37,14 @@ test('doublons et dates à compléter sans deviner',()=>{
  assert.ok(vaccineFlags(shots[0],shots,[],'2026-12-19').includes('Date réelle à confirmer'))
  assert.equal(parseVaccinations('Repevax\nLOT AB1234\nLOT CD1234\nLOT AB1234').shots[0].lot,'')
 })
+
+import {mergeRepair} from '../src/review.js'
+test('Residual text is merged without duplicated values or overwriting existing results',()=>{
+ const current=parse('Leucocytes 6 G/L\nMonocytes 0,54 G/L').rows
+ const incoming=parse('Leucocytes 6,0 G/L\nMonocytes 0,59 G/L\nPlaquettes 250 G/L').rows
+ const merged=mergeRepair(current,incoming)
+ assert.equal(merged.rows.length,3)
+ assert.equal(merged.rows[1].value,'0,54')
+ assert.ok(merged.rows[1].rereadConflict)
+ assert.equal(merged.conflicts.length,1)
+})

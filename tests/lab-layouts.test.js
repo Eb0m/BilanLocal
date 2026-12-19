@@ -53,3 +53,38 @@ test('An explicitly dated multi-draw grid and non-blood cytology are not importe
  const p=parse('MICROBIOLOGIE\nLiquide pleural\nCYTOLOGIE\nLeucocytes 3 /mm3')
  assert.equal(p.rows.length,0)
 })
+test('Accreditation punctuation and damaged commas in residual OCR text without a total',()=>{
+ const p=parse(`Nature de l'échantillon : Sang
+02-02-2025
+Hématies !A©I 4,87 T/L (4,10-5,20) 4,60
+Hémoglobine ‘Ac! 12,5 g/dL (11,5-15,0) 10,7
+I.D.R. (AC % 173
+Neutrophiles AC! 600 % — Soit 3,60 G/L (1,70-7,10) 2,10
+Éosinophiles ‘Ac! 5,0 % Soit 0,30 G/L (0,02-0,60) 0,25
+Basophiles A! 0,5 % Soit 0,03 G/L (0,00-0,10) 0,01
+Lymphocytes !A©I 25,0 % Soit 1,50 G/L (1,20-3,60) 1,40
+Monocytes !AC! 95 % mwsSoit 0,57 G/L (0,15-1,10) 0,36
+Plaquettes !A©I 252 G/L (170-440) 310
+252000 /mm3 (170 000-440 000)
+Volume plaquettaire moyen (A) 10,0 fL (8,0-12,5) 10,2
+Validé par Dr Exemple Page 1 sur 2`)
+ assert.equal(p.date,'')
+ assert.equal(p.rows.length,12)
+ assert.ok(p.rows.every(r=>match(r.name,r.unit)?.code))
+ assert.deepEqual(p.rows.filter(r=>r.unit==='%').map(r=>r.value),['5,0','0,5','25,0'])
+ assert.ok(!p.rows.some(r=>['600','95','173','310'].includes(r.value)))
+ assert.equal(p.skipped.length,3)
+})
+test('Repair can screen a percentage using an already imported current leucocyte total',()=>{
+ const contextRows=parse('Leucocytes 6 G/L').rows
+ const p=parse('Monocytes 90 % Soit 0,54 G/L',{contextRows})
+ assert.equal(p.rows.length,1)
+ assert.equal(p.rows[0].value,'0,54')
+ assert.equal(p.skipped.length,1)
+})
+test('When it is unclear which disjoint percentages are wrong, withhold them rather than guess',()=>{
+ const p=parse('Neutrophiles 80 % Soit 4 G/L\nLymphocytes 55 % Soit 2 G/L')
+ assert.equal(p.rows.length,2)
+ assert.ok(p.rows.every(r=>r.unit==='G/L'))
+ assert.equal(p.skipped.length,2)
+})

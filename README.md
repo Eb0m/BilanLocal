@@ -4,11 +4,13 @@ Application web française pour préparer une copie personnelle de résultats de
 
 ## Essayer
 
-Ouvrir la page hébergée, puis choisir **Coller texte ou IA**, **Voir un exemple fictif**, puis **Importer les résultats**. L’exemple contient des valeurs fictives à ne pas importer dans un dossier de santé.
+Ouvrir la page hébergée, choisir **Analyses**, puis **Coller texte ou IA**, **Voir un exemple fictif**, puis **Importer les résultats**. L’exemple contient des valeurs fictives à ne pas importer dans un dossier de santé.
 
 Sur un ordinateur, le fichier autonome `BilanLocal.html` peut aussi être ouvert directement dans un navigateur. Sur iPhone, utiliser la version HTTPS dans Safari. La prévisualisation d’un fichier HTML dans Fichiers peut bloquer JavaScript. Pour installer l’application, choisir **Partager** puis **Sur l’écran d’accueil**. Charger au moins une fois la page et vérifier la disponibilité hors ligne dans **Installer l’app** avant de passer en mode avion.
 
 ## Fonctions
+
+Depuis la version 1.5, la page d’accueil présente les modules Analyses et Vaccins, et le Guide est une page indépendante. Les quatre entrées restent directement accessibles depuis la navigation, avec historique de navigation et liens directs `#analyses`, `#vaccins` et `#guide`. Les brouillons en cours et l’étape de travail sont conservés en mémoire lorsque l’utilisateur navigue entre les pages.
 
 Depuis la version 1.2, trois parcours sont distingués : **Scan IA locale** (Tesseract.js 6.0.1 et modèle LSTM français embarqué, PDF.js pour les PDF natifs), **Saisie manuelle** (sélection, unité, valeur puis ajout de chaque analyse) et **Coller texte ou IA** (consignes à copier dans son propre modèle, puis retour avec le texte obtenu). BilanLocal ne se connecte à aucun autre modèle : le choix du modèle externe et le traitement de ses données relèvent de l’utilisateur. Le transfert direct vers Santé reste inchangé. Depuis la version 1.3, aucun réglage de lecture n’est nécessaire. Le scan présente un seul sélecteur de fichiers ; le lien « Vos analyses restent sur cet appareil » explique le moteur OCR et la confidentialité. Le texte du PDF est privilégié et les divergences reconnues entre les deux lectures sont signalées ; les nouvelles lignes codées trouvées par OCR sont ajoutées à vérifier. Les heuristiques peuvent manquer des lignes. Le bouton « Relire le PDF » à la vérification relance l’OCR sur le premier lot de documents, avec confirmation avant remplacement ; si le nouveau bilan a moins de résultats, est illisible ou indique une date différente, les résultats actuels sont conservés. Une copie du document source est conservée uniquement en mémoire pendant la session pour cette relance.
 
@@ -39,7 +41,7 @@ Utiliser un seul bilan par import. Vérifier les dates, les colonnes d’antéri
 
 Le PDF et les images sont traités en mémoire. Les bibliothèques et le modèle OCR sont intégrés à la page. Aucun service d’IA, de télémétrie ou de suivi n’est appelé. La politique de sécurité limite les connexions applicatives aux ressources `blob:` et `data:`. L’hébergeur reçoit les requêtes de page, d’icônes, de manifeste et de mise à jour. Le service worker ne met en cache que les fichiers statiques de l’application.
 
-La sauvegarde locale est désactivée initialement. En cas d’activation, un seul brouillon est conservé en clair dans le stockage de cette origine. D’autres applications sur la même origine, y compris d’autres projets GitHub Pages du même domaine, peuvent y accéder. Éviter la sauvegarde sur une origine partagée. Pour une isolation renforcée, utiliser une origine dédiée. Ne jamais déposer de vrais bilans, exports personnels ou clés dans le dépôt. Les téléchargements, le presse-papiers, les extensions et les synchronisations externes dépendent du système de l’utilisateur.
+La sauvegarde locale est désactivée initialement. En cas d’activation, un brouillon par section est conservé en clair dans le stockage de cette origine. D’autres applications sur la même origine, y compris d’autres projets GitHub Pages du même domaine, peuvent y accéder. Éviter la sauvegarde sur une origine partagée. Pour une isolation renforcée, utiliser une origine dédiée. Ne jamais déposer de vrais bilans, exports personnels ou clés dans le dépôt. Les téléchargements, le presse-papiers, les extensions et les synchronisations externes dépendent du système de l’utilisateur.
 
 ## Reconstruire et tester
 

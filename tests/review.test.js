@@ -55,3 +55,20 @@ test('La relecture complète une référence vide, sans écraser une ligne corri
  current[0].manuallyEdited=true
  assert.equal(mergeReread(current,next).rows[0].ref,'')
 })
+
+import {acknowledgeAnalysis} from '../src/review.js'
+test('Explicit acknowledgement clears only OCR warnings for the same result and unit',()=>{
+ const r=parse('Hémoglobine 12,7 g/dL (11-16)').rows[0]
+ const pages=[{text:r.original,issues:[{key:analysisKey(r),message:'Deux lectures différentes'}]}]
+ r.sourceRefs=[0]
+ assert.equal(analysisFlags(r,[r],pages).length,1)
+ assert.equal(acknowledgeAnalysis(r,[r],pages),true)
+ assert.deepEqual(analysisFlags(r,[r],pages),[])
+ assert.ok(analysisFlags({...r,value:'12,8'},[r],pages).length)
+ const next=mergeReread([r],parse('Hémoglobine 12,9 g/dL').rows).rows[0]
+ assert.ok(analysisFlags(next,[next],pages).length)
+ const duplicate={...r}
+ assert.ok(analysisFlags(r,[r,duplicate],pages).includes('Doublon possible'))
+ assert.equal(acknowledgeAnalysis(r,[r,duplicate],pages),false)
+ assert.equal(acknowledgeAnalysis({...r,unit:'??'},[],pages),false)
+})

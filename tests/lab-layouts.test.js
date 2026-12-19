@@ -143,3 +143,18 @@ test('Date de prélèvement PDF fragmentée par des tirets Unicode, sans utilise
  assert.equal(p.date,'2025-01-03')
  assert.equal(p.rows.length,1)
 })
+
+test('Qualified biochemical labels and the explicit second creatinine unit',()=>{
+ const p=parse(`Sodium plasmatique 139 mmol/L (135-145)
+Potassium sérique 4,2 mmol/L (3,5-5)
+ASAT (Transaminases TGO) 29 U/L (8-40)
+ALAT (Transaminases TGP) 31 U/L (8-40)
+Estimation du DFG selon la formule CKD-EPI 91 mL/min/1,73m2
+Créatinine 83 jyumol/L (55-100)
+(Méthode enzymatique) 9,4 mg/L (6-12)`)
+ assert.deepEqual(p.rows.map(r=>match(r.name,r.unit)?.code),['2951-2','2823-3','1920-8','1742-6','62238-1','2160-0'])
+ assert.equal(p.rows.at(-1).value,'9,4')
+ assert.ok(p.rows.at(-1).reviewWarnings.length)
+ assert.equal(parse('Créatinine 83 µmol/L (55-100)\n(Méthode enzymatique) 9,4 mg/L (6-12)').rows.length,1)
+ assert.equal(parse('Créatinine 83 jyumol/L (55-100)\nBIOCHIMIE\n(Méthode enzymatique) 9,4 mg/L (6-12)').rows.length,0)
+})

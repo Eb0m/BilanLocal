@@ -64,7 +64,7 @@ test('divergence ciblée, % et concentration distincts, pas de fausse alerte de 
  const pages=[{text:c.text,confidence:70,notes:['Antériorités'],issues:c.issues}]
  const rows=attachSources(parse(c.text).rows,pages)
  assert.equal(rows.length,3);assert.equal(c.issues.length,1)
- assert.ok(analysisFlags(rows[0],rows,pages).includes('Valeur différente entre PDF et OCR'))
+ assert.ok(analysisFlags(rows[0],rows,pages).some(x=>x.startsWith('Deux lectures différentes')))
  assert.deepEqual(analysisFlags(rows[1],rows,pages),[])
  assert.deepEqual(analysisFlags(rows[2],rows,pages),[])
  const extra=combinePageReadings('Leucocytes 6 G/L', 'Neutrophiles 50 % Soit 3 G/L')

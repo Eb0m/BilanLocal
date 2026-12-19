@@ -5,6 +5,8 @@ import {vaccines,matchVaccine,vnorm,blankShot,vaccineDate,parseVaccinations} fro
 const $=s=>document.querySelector(s),panel=$('#panel'),dialog=$('#modal')
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
 const paths={
+ laboratory:'M9 3h6m-5 0v7l-6 8a2 2 0 0 0 1.6 3.2h12.8A2 2 0 0 0 20 18l-6-8V3M7 15h10m-5-2v.1m3 5v.1',
+ vaccination:'M16 3l5 5M19 5l-4 4m-2-2 4 4-9 9H4v-4l9-9ZM4 20l-2 2M8 12l4 4m-1-7 4 4',
  shield:'M12 2 3.5 5.5V11Q4 18 12 22q8-4 8.5-11V5.5Z M8.5 11.5l2.5 2.6 5-5',
  lock:'M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2Zm1 0V7a5 5 0 0 1 10 0v3m-5 5v2',
  phone:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2Zm4 17h2',
@@ -50,10 +52,75 @@ function initial(vax=false){
  return {state,stage:1,method:'file',raw:'',missed:[],readingNotes:[],replayFiles:[],entry:freshEntry(),vEntry:freshVEntry(),remember:false,identity:false,demo:false}
 }
 function restore(s){({state,stage,method,raw,missed,readingNotes,replayFiles,entry,vEntry,remember,identity,demo}=s);prepared=null}
-function switchMode(vax){
+function activateMode(vax){
  const current=state.vax?'vaccins':'analyses',next=vax?'vaccins':'analyses'
- if(current===next){if(stage!==1){stage=1;render(true)}else window.scrollTo(0,0);return}
- save();sessions[current]=capture();restore(sessions[next]||initial(vax));render(true)
+ if(current===next)return
+ save();sessions[current]=capture();restore(sessions[next]||initial(vax))
+}
+const routes={accueil:'accueil',home:'analyses',vaccin:'vaccins',help:'guide'}
+let route='accueil'
+const routeFromHash=()=>Object.values(routes).includes(location.hash.slice(1))?location.hash.slice(1):'accueil'
+function navigate(next,{push=true}={}){
+ if(busy)return
+ if(next===route){
+  window.scrollTo(0,0);return
+ }
+ if(next==='analyses'||next==='vaccins')activateMode(next==='vaccins')
+ route=next
+ if(push&&location.hash!=='#'+next){
+  try{history.pushState(null,'','#'+next)}catch{location.hash=next}
+ }
+ render(true)
+}
+function syncRoute(){
+ const next=routeFromHash()
+ if(busy){
+  if(next!==route){try{history.replaceState(null,'','#'+route)}catch{}}
+  return
+ }
+ navigate(next,{push:false})
+}
+function draftIn(vax){
+ const mode=vax?'vaccins':'analyses'
+ const s=(!!state.vax===vax)?capture():sessions[mode]
+ if(!s)return false
+ return !!(s.state.rows.length||s.state.vax?.shots.length||s.raw||s.state.date||Object.values(s.state.person).some(Boolean)||s.entry.query||s.entry.index!==null||Object.values(s.vEntry).some(Boolean))
+}
+function moduleCard(action,title,description,kind,vax){
+ const draft=draftIn(vax)
+ return `<button class="module-card ${kind}" data-action="${action}"><span class="module-icon">${icon(vax?'vaccination':'laboratory')}</span>
+ <span class="module-body"><span class="module-title">${title}</span><span class="module-description">${description}</span>
+ <span class="module-link">${draft?'Reprendre mon brouillon':'Commencer'}${icon('right')}</span></span></button>`
+}
+function welcome(){
+ return `<div class="page-hero"><div><h1>Vos données de santé,<br><em>sur votre appareil.</em></h1><p>Importez vos documents médicaux et ajoutez leurs données à Apple Santé. Sans compte et sans envoi de vos documents à un serveur.</p></div>${intro.match(/<svg[\s\S]*?<\/svg>/)?.[0]||''}</div>
+ <div class="module-grid" aria-label="Que souhaitez-vous ajouter ?">
+ ${moduleCard('home','Analyses','Bilans sanguins, résultats biologiques et examens de laboratoire.','lab-module',false)}
+ ${moduleCard('vaccin','Vaccins','Carnets, attestations de vaccination et étiquettes de vaccins.','vax-module',true)}
+ </div>
+ <div class="home-tip"><span class="module-icon tip-icon">${icon('shield')}</span><div><h3>Traitement local</h3><p>La reconnaissance de texte et la création des cartes fonctionnent sans envoyer vos documents à un serveur.</p></div></div>
+ <div class="home-guide"><div><h3>Première utilisation ?</h3><p>Découvrez comment importer, vérifier et ajouter vos données à Santé.</p></div>${btn('help','Ouvrir le guide','secondary','right')}</div>`
+}
+function guide(){
+ return `<div class="page-heading"><h1>Guide d’utilisation</h1><p>De votre document à Apple Santé, en trois étapes.</p></div>
+ <div class="guide-blocks">
+ <section class="guide-block"><div class="guide-title"><span class="guide-num">1</span><h2>Importer</h2></div>
+ <p>Choisissez le type de document puis le mode d’import qui vous convient.</p>
+ <div class="guide-methods">
+ <div><span class="guide-method-icon">${icon('file')}</span><h3>Scan IA locale</h3><p>Importez un PDF ou une photo. PDF.js lit le texte et Tesseract reconnaît les caractères des images sur votre appareil. La lecture optique est automatique.</p></div>
+ <div><span class="guide-method-icon">${icon('edit')}</span><h3>Saisie manuelle</h3><p>Recherchez le nom d’une analyse ou d’un vaccin, puis complétez les informations indiquées sur votre document.</p></div>
+ <div><span class="guide-method-icon">${icon('paste')}</span><h3>Coller texte / IA</h3><p>Copiez les consignes dans votre propre IA, puis collez le tableau obtenu. Privilégiez une IA locale pour ne pas envoyer vos documents à un tiers.</p></div></div>
+ <div class="guide-cases"><div><h3>Analyses</h3><p>Importez un seul prélèvement à la fois, même s’il comporte plusieurs pages. Si nécessaire, utilisez « Relire le PDF » à la vérification.</p>${btn('home','Ouvrir Analyses','link','right')}</div><div><h3>Vaccins</h3><p>Importez plusieurs injections en une fois. Une étiquette n’indique pas toujours la date de vaccination : complétez la date réelle, jamais la péremption.</p>${btn('vaccin','Ouvrir Vaccins','link','right')}</div></div></section>
+ <section class="guide-block"><div class="guide-title"><span class="guide-num">2</span><h2>Vérifier</h2></div><p>Comparez les informations au document original. Corrigez les valeurs, virgules, unités, dates, lots et doublons. Complétez les lignes manquantes.</p><p>Pour les analyses, une correspondance Santé dépend du nom et de l’unité. L’outil n’interprète pas vos résultats et ne pose pas de diagnostic.</p><p>Renseignez le prénom, le nom et la date de naissance du patient pour préparer la carte Santé.</p></section>
+ <section class="guide-block"><div class="guide-title"><span class="guide-num">3</span><h2>Ajouter à Apple Santé</h2></div><p>Confirmez votre vérification et touchez « Ajouter à Apple Santé » sur iPhone. Puis validez dans Santé.</p><p>La carte est signée sur votre appareil, mais elle n’est pas certifiée par un professionnel. iOS peut refuser l’import. Vous pouvez aussi exporter la carte ou le JSON FHIR en secours.</p></section>
+ </div>
+ <section class="guide-faq"><h2>Questions fréquentes</h2>
+ <details><summary>Quelle IA lit mes documents ?</summary><p>Tesseract.js utilise un modèle de reconnaissance optique français embarqué. PDF.js lit le texte natif des PDF. Les deux moteurs fonctionnent dans le navigateur, sans service distant.</p></details>
+ <details><summary>Puis-je utiliser BilanLocal hors ligne ?</summary><p>Oui, une fois la page chargée et sa mise en cache terminée. L’ouverture et la vérification d’une carte dans Santé dépendent d’iOS.</p>${btn('install','Installer l’application','link','phone')}</details>
+ <details><summary>Mes brouillons sont-ils conservés ?</summary><p>Vous pouvez naviguer entre les sections sans perdre vos brouillons en cours. Par défaut, ils restent uniquement en mémoire pendant la session. Pour les retrouver après avoir fermé l’application, activez la mémoire du navigateur lors de la vérification.</p></details>
+ <details><summary>Que faire si Santé refuse la carte ?</summary><p>Vérifiez l’identité, les dates et les données, puis essayez le partage de la carte. Certaines cartes personnelles ne sont pas acceptées ; conservez votre export JSON et votre document original.</p></details>
+ <details><summary>Comment les intervalles sont-ils lus ?</summary><p>La comparaison se limite aux bornes numériques indiquées dans le document. Ce n’est pas une interprétation médicale.</p></details>
+ </section>`
 }
 const vaccinePrompt='Transcris uniquement les vaccinations réellement administrées figurant sur ce document, sans interprétation. Fournis un tableau Markdown à cinq colonnes : Vaccin | Date de vaccination | Lot | Dose/rappel | Professionnel. Une injection par ligne, même si le vaccin est identique. Recopie le nom exact, la date réelle d’injection au format AAAA-MM-JJ, le lot et les autres mentions si présentes. Une étiquette seule ne prouve pas une injection : si la date réelle n’est pas écrite, laisse-la vide. Ne confonds jamais date de péremption, fabrication, édition ou rendez-vous avec la date de vaccination. Laisse les autres champs absents vides. N’invente rien, ne retranscris pas l’identité du patient. Ne mets pas le tableau dans un bloc de code.'
 const vaccineFields=(s,required=true)=>`<label>Nom du vaccin${required?' *':''}<input name="name" list="vaccine-names" value="${esc(s.name)}" placeholder="Ex. Repevax" autocomplete="off" spellcheck="false" maxlength="160"></label>
@@ -133,16 +200,31 @@ function advanceVaccines(){
 }
 function render(top=false){
  notice('')
- const vaccine=!!state.vax
- $('#intro').innerHTML=stage===1?(vaccine?intro.replace('Vos analyses','Vos vaccins').replace('Importez votre bilan et ajoutez-le à Santé depuis votre iPhone.','Importez votre carnet de vaccination ou une étiquette de vaccin.'):intro):''
- const showIntro=stage===1&&method==='file'
- $('#intro').style.display=showIntro?'':'none'
- $('#steps').style.paddingTop=showIntro?'':'26px'
- document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.action===(vaccine?'vaccin':'home')))
- $('#steps').innerHTML='<div class="steps">'+['Importer','Vérifier','Ajouter'].map((t,i)=>`<span class="${i+1<=stage?'active':''}" ${i+1===stage?'aria-current="step"':''}><b>${i+1<stage?icon('check'):i+1}</b>${t}</span>`).join('<hr>')+'</div>'
- if(stage===1){if(vaccine)startVaccines();else start()}
- else if(stage===3)finish()
- else if(vaccine)reviewVaccines();else review()
+ const isTool=route==='analyses'||route==='vaccins'
+ document.querySelectorAll('nav button').forEach(b=>{
+  const active=routes[b.dataset.action]===route
+  b.classList.toggle('active',active)
+  if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')
+ })
+ $('#page').hidden=isTool;panel.hidden=!isTool;$('#steps').hidden=!isTool
+ const titles={accueil:'Accueil',analyses:'Analyses',vaccins:'Vaccins',guide:'Guide'}
+ document.title='BilanLocal · '+titles[route]
+ if(!isTool){
+   $('#intro').style.display='none'
+   panel.replaceChildren();$('#steps').replaceChildren();prepared=null
+   $('#page').innerHTML=route==='guide'?guide():welcome()
+ }else{
+   $('#page').replaceChildren()
+   const vaccine=!!state.vax
+   $('#intro').innerHTML=stage===1?(vaccine?intro.replace('Vos analyses','Vos vaccins').replace('Importez votre bilan et ajoutez-le à Santé depuis votre iPhone.','Importez votre carnet de vaccination ou une étiquette de vaccin.'):intro):''
+   const showIntro=stage===1&&method==='file'
+   $('#intro').style.display=showIntro?'':'none'
+   $('#steps').style.paddingTop=showIntro?'':'26px'
+   $('#steps').innerHTML='<div class="steps">'+['Importer','Vérifier','Ajouter'].map((t,i)=>`<span class="${i+1<=stage?'active':''}" ${i+1===stage?'aria-current="step"':''}><b>${i+1<stage?icon('check'):i+1}</b>${t}</span>`).join('<hr>')+'</div>'
+   if(stage===1){if(vaccine)startVaccines();else start()}
+   else if(stage===3)finish()
+   else if(vaccine)reviewVaccines();else review()
+ }
  if(top)window.scrollTo(0,0)
 }
 function start(){
@@ -364,18 +446,12 @@ const info={
  <h3>Faites le test</h3><p>${offline?'Le mode hors ligne est prêt.':'Gardez la page ouverte une fois chargée.'} Activez le mode avion, importez un exemple et préparez-le sans vous reconnecter. L’ouverture et la vérification dans Santé dépendent d’iOS.</p>
  <h3>Ce qui reste sur l’appareil</h3><p>Le document est lu en mémoire. Par défaut, aucun brouillon n’est sauvegardé par l’app. Si vous activez la mémoire locale, le brouillon reste en clair dans ce navigateur jusqu’à son effacement. Les autres pages du même domaine peuvent y avoir accès.</p>
  <p>Les extensions, claviers connectés, traductions, sauvegardes système, services d’IA externes et destinations d’export ont leurs propres règles. « Effacer » ne supprime pas les fichiers téléchargés.</p>`),
- help:()=>show('Guide de BilanLocal',`<h3>1. Importez un seul prélèvement</h3><p>Choisissez un PDF ou photographiez votre bilan. Tesseract.js reconnaît le texte des scans sur votre appareil, tandis que PDF.js lit le texte des PDF natifs. Pour une saisie à la main, choisissez une analyse et recopiez son résultat. Si vous utilisez une autre IA, copiez nos consignes et collez le tableau obtenu. Vous pouvez sélectionner plusieurs pages d’un même bilan. La lecture optique se déclenche automatiquement si le texte PDF paraît incomplet. Si des valeurs manquent, utilisez « Relire le PDF » à la vérification ou corrigez-les à la main.</p>
- <h3>Vaccins</h3><p>Importez un carnet, un certificat ou une étiquette, ou saisissez chaque injection à la main. Complétez toute date de vaccination manquante. Les dates de péremption ne remplacent jamais la date réelle. Les brouillons sont indépendants.</p>
- <h3>2. Relisez le document</h3><p>Une valeur comme 0,92 reste 0,92. Vérifiez les virgules, les unités, les doublons et les lignes absentes. Le code LOINC dépend de l’analyse et de l’unité. Une ligne libre vous permet d’ajouter une analyse manquante.</p>
- <h3>3. Ajoutez à Santé</h3><p>Renseignez votre identité, vérifiez les lignes et touchez Ajouter à Apple Santé sur iPhone. Confirmez dans Santé. La carte personnelle est non certifiée et son import dépend d’iOS. Le JSON FHIR reste disponible en secours.</p>
- <details><summary>Comment lire les intervalles ?</summary><p>La comparaison se limite aux bornes numériques indiquées dans votre bilan. Aucun diagnostic n’est établi. Gardez votre document original.</p></details>
- <details><summary>Comment retrouver un brouillon ?</summary><p>Activez sa conservation pendant la vérification. Revenez dans ce navigateur avec le même profil. Les brouillons des analyses et des vaccins sont séparés.</p></details>${btn('install','Installer l’app','secondary','phone')}`),
  install:()=>show('Installer BilanLocal',`<p class="${offline?'good':'warn'}">${offline?'Utilisation hors ligne prête.':'Page chargée. La réouverture hors ligne n’est pas encore confirmée.'}</p>
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.4 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.4 · Scan local, saisie et import texte des vaccins ; plusieurs injections et brouillons indépendants.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.5 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.5 · Accueil, guide en pleine page et navigation entre sections sans perdre les brouillons.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -392,8 +468,8 @@ document.addEventListener('click',async e=>{
  if(Object.hasOwn(info,action))return info[action]()
  if(busy)return
  switch(action){
- case 'home':switchMode(false);break
- case 'vaccin':switchMode(true);break
+ case 'accueil':case 'home':case 'vaccin':case 'help':
+  if(route===routes[action]&&(route==='analyses'||route==='vaccins')&&stage!==1){stage=1;render(true)}else navigate(routes[action]);break
  case 'reset':confirmReset(!!state.vax);break
  case 'new':case 'newVax':dialog.close();reset(action==='newVax');break
  case 'paste':case 'edit':case 'file':method=action;render();break
@@ -441,8 +517,11 @@ try{
   if(old){localStorage.setItem(vaxKey,JSON.stringify({...sessions.vaccins.state,identity:!!draft.identity}));localStorage.removeItem(key)}
  }
 }catch{}
+route=routeFromHash()
+if(route==='vaccins')activateMode(true)
+window.addEventListener('popstate',syncRoute);window.addEventListener('hashchange',syncRoute)
 render()
-if(remember)notice('Brouillon restauré depuis cet appareil.',true)
+if(remember&&(route==='analyses'||route==='vaccins'))notice('Brouillon restauré depuis cet appareil.',true)
 if(!offline&&'serviceWorker' in navigator&&window.isSecureContext){
  navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{offline=true}).catch(()=>{})
 }

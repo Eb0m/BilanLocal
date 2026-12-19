@@ -8,7 +8,12 @@ self.addEventListener('activate',event=>event.waitUntil((async()=>{
 self.addEventListener('fetch',event=>{
  const req=event.request
  const url=new URL(req.url)
- if(req.method!=='GET'||url.search)return
- const path=req.url===self.registration.scope?'./index.html':paths.find(p=>new URL(p,self.registration.scope).href===req.url)
- if(path)event.respondWith(caches.open(name).then(c=>c.match(path)).then(r=>r||fetch(req)))
+ if(req.method!=='GET')return
+ const clean=new URL(req.url);clean.search='';clean.hash=''
+ const path=clean.href===self.registration.scope?'./index.html':paths.find(p=>new URL(p,self.registration.scope).href===clean.href)
+ if(!path)return
+ const cached=()=>caches.open(name).then(c=>c.match(path))
+ // A version query bypasses the static cache online, but still opens offline.
+ if(url.search)event.respondWith(fetch(req).catch(()=>cached().then(r=>r||Response.error())))
+ else event.respondWith(cached().then(r=>r||fetch(req)))
 })

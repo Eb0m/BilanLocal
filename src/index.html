@@ -10,17 +10,18 @@
 <style>/*STYLE*/</style></head>
 <body>
 <header><div class="wrap bar">
-<button class="brand" data-action="home"><img src="ICONURL" alt="">Bilan<span>Local</span></button>
-<nav><button data-action="home" class="active">Analyses</button><button data-action="vaccin">Vaccins</button><button data-action="help">Guide</button></nav>
+<button class="brand" data-action="accueil" aria-label="BilanLocal — Accueil"><img src="ICONURL" alt="">Bilan<span>Local</span></button>
+<nav aria-label="Navigation principale"><button data-action="accueil" class="active" aria-current="page">Accueil</button><button data-action="home">Analyses</button><button data-action="vaccin">Vaccins</button><button data-action="help">Guide</button></nav>
 <button data-action="privacy" class="badge"><i data-icon="shield"></i>Traitement local</button></div></header>
 <main class="wrap">
+<section id="page" hidden></section>
 <section id="intro"><div><h1>Vos analyses<br>dans <em>Apple Santé</em></h1>
 <p>Importez votre bilan et ajoutez-le à Santé depuis votre iPhone. Vos données restent sur cet appareil.</p></div><!--ART--></section>
 <div id="steps"></div>
 <section id="panel" class="panel"></section>
 <div id="notice" role="status" aria-live="polite"></div>
 <div class="below"><button data-action="privacy"><i data-icon="lock"></i>Comment mes données sont-elles protégées ?</button><button data-action="install"><i data-icon="phone"></i>Installer l’app</button></div>
-<footer><span>BilanLocal · v1.4</span><button data-action="about">À propos et licences</button></footer>
+<footer><span>BilanLocal · v1.5</span><button data-action="about">À propos et licences</button></footer>
 </main>
 <dialog id="modal"><div class="modalheader"><h2 id="modalTitle"></h2><button class="icon" data-action="close" aria-label="Fermer"><i data-icon="close"></i></button></div><div id="body"></div></dialog>
 <noscript>Activez JavaScript dans votre navigateur pour exécuter BilanLocal sur cet appareil.</noscript>

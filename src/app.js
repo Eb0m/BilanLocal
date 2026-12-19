@@ -252,6 +252,8 @@ function allFlags(){
  if(!state.vax)for(const r of rows){const k=analysisKey(r);counts.set(k,(counts.get(k)||0)+1)}
  return new Map(rows.map(r=>[r,flagsFor(r,counts)]))
 }
+const pendingSuggestion=row=>row.suggestion&&row[row.suggestion.field]===row.suggestion.from
+const suggestionButton=(row,i)=>pendingSuggestion(row)?`<button data-action="suggestion" data-i="${i}" class="secondary suggestion-action">${icon('edit')} Vérifier ${row.suggestion.field==='unit'?'l’unité':'le nom'} : ${esc(row.suggestion.value)}</button>`:''
 const sourceLink=(row,i)=>Array.isArray(row.sourceRefs)&&row.sourceRefs.some(n=>sourcePages[n])?'<button data-action="rowSource" data-i="'+i+'" class="link source-link">'+icon('file')+'Voir l’original</button>':''
 const sourceLabel=(p,i)=>'Document '+([...new Set(sourcePages.map(q=>q.file))].indexOf(p.file)+1)+' · page '+p.page+(p.total>1?' / '+p.total:'')+' · '+p.file.name
 function viewer(index=activeSource,modal=false){
@@ -289,7 +291,7 @@ function refreshFlags(){
  if(el)el.textContent=count?count+' ligne(s) à contrôler en priorité':'Aucun point particulier détecté · vérifiez chaque ligne'
  panel.querySelectorAll('[data-review-flags]').forEach(el=>{
   const r=rows[Number(el.dataset.reviewFlags)];if(!r)return
-  const list=flags.get(r);el.innerHTML=list.map(f=>'<span class="review-flag">'+esc(f)+'</span>').join('');el.closest('.record,.vax-record')?.classList.toggle('needs-attention',!!list.length)
+  const list=flags.get(r);el.innerHTML=list.map(f=>'<span class="review-flag">'+esc(f)+'</span>').join('');el.closest('.record,.vax-record')?.classList.toggle('needs-attention',!!list.length);const suggestion=el.closest('.record')?.querySelector('.suggestion-action');if(suggestion)suggestion.hidden=!pendingSuggestion(r)
  })
 }
 function sourceModal(index,row=null){
@@ -442,7 +444,7 @@ async function process(files,{retry=false}={}){
        const i=sourcePages.findIndex(q=>q.file===p.file&&q.page===p.page)
        if(i<0){sourcePages.push(p);return sourcePages.length-1}
        const previous=sourcePages[i],scores=[previous.confidence,p.confidence].filter(Number.isFinite)
-       sourcePages[i]={...previous,notes:[...new Set([...previous.notes,...p.notes])],confidence:scores.length?Math.min(...scores):null}
+       sourcePages[i]={...previous,notes:[...new Set([...previous.notes,...p.notes])],issues:[...(previous.issues||[]),...(p.issues||[])],confidence:scores.length?Math.min(...scores):null}
        return i
      })
      const incoming=attachSources(parsed.rows,result.pages,pageIds),merged=mergeReread(state.rows,incoming)
@@ -478,7 +480,7 @@ function record(r,i){
  return `<div class="record" data-row="${i}"><div class="line"><strong>${i+1}.</strong><span><small>${esc(meta(r))}</small></span><button data-action="remove" data-i="${i}" class="icon danger" aria-label="Retirer la ligne ${i+1}">${icon('trash')}</button></div><div class="review-flags" data-review-flags="${i}"></div><div class="fields">
  ${input('name','Analyse',r.name,'Nom de l’analyse')}${input('value','Résultat',r.value,'0,92')}
  <label>Unité<input name="unit" autocomplete="off" list="units" value="${esc(r.unit)}" placeholder="g/L"></label>
- ${input('ref','Référence',r.ref,'0,70 - 1,10')}</div>${sourceLink(r,i)}${r.original?'<p class="small" style="margin-top:10px">Lu sur le document · '+esc(r.original)+'</p>':''}</div>`
+ ${input('ref','Référence',r.ref,'0,70 - 1,10')}</div>${sourceLink(r,i)}${suggestionButton(r,i)}${r.original?'<p class="small" style="margin-top:10px">Lu sur le document · '+esc(r.original)+'</p>':''}</div>`
 }
 function review(){
  const v=state.vax
@@ -488,7 +490,7 @@ function review(){
  ${v?'':`<div class="review-summary"><strong>${state.rows.length} analyse${state.rows.length>1?'s':''} à vérifier</strong><span>${state.rows.filter(r=>!match(r.name,r.unit)?.code).length} sans correspondance Santé</span></div><div class="warn">Comparez chaque valeur, unité et date au document original. La lecture peut omettre des lignes ou des virgules. Les intervalles viennent du bilan.</div>
  ${readingNotes.length?`<details ${readingNotes.some(n=>/différente|ambiguë|date|échoué|supplémentaire|Aucune analyse/.test(n))?'open':''}><summary>Points à vérifier après la lecture (${readingNotes.length})</summary><ul>${readingNotes.map(note=>'<li>'+esc(note)+'</li>').join('')}</ul></details>`:''}
  ${replayFiles.length?`<div class="line"><span class="small">Résultats incorrects ou manquants ?</span>${btn('retryRead','Relire le PDF','link','file')}</div>`:''}
- ${missed.length?`<details><summary>${missed.length} ligne${missed.length>1?'s':''} non importée${missed.length>1?'s':''}</summary><p class="small">Corrigez les lignes utiles en séparant les colonnes par des points-virgules. Retirez les autres.</p><textarea id="repair" aria-label="Lignes non importées" spellcheck="false">${esc(missed.join('\n'))}</textarea><button data-action="repair" class="link">Relire les lignes corrigées</button></details>`:''}
+ ${missed.length?`<details><summary>${missed.length} ligne${missed.length>1?'s':''} à examiner</summary><p class="small">Vérifiez les éléments non reconnus (résultats, libellés ou texte informatif). Corrigez uniquement les résultats utiles en séparant les colonnes par des points-virgules.</p><textarea id="repair" aria-label="Lignes non importées" spellcheck="false">${esc(missed.join('\n'))}</textarea><button data-action="repair" class="link">Relire les lignes corrigées</button></details>`:''}
  <div class="line attention-bar"><span id="attention-count" class="small"></span><div class="row">${btn('attention','Priorité','link')}${btn('sort','Par catégorie','link')}</div></div>
  <datalist id="units">${[...new Set(catalog.flatMap(c=>c.units))].map(x=>opt(x,x)).join('')}</datalist>
  <div class="verification-layout ${sourcePages.length?'with-source':''}">${sourcePanel()}<div class="list">${state.rows.map(record).join('')}</div></div>
@@ -594,8 +596,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.8 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.8.1 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -641,6 +643,14 @@ document.addEventListener('click',async e=>{
  case 'browse':$('#file').click();break
  case 'camera':$('#camera-file').click();break
  case 'zoomSource':sourceModal(Number(b.closest('.source-viewer').dataset.sourceIndex));break
+ case 'suggestion':{
+  const row=state.rows[i];if(!row||!pendingSuggestion(row))break
+  const {field,from,value}=row.suggestion,idx=row.sourceRefs?.find(n=>sourcePages[n])
+  show('Vérifier la proposition',`<p>Le moteur a lu <strong>${esc(from)}</strong>. Proposition : <strong>${esc(value)}</strong>. Comparez avec le document original avant de confirmer, aucune valeur numérique ne sera modifiée.</p>${idx===undefined?'':viewer(idx,true)}<div class="actions">${btn('close','Annuler','secondary')}<button data-action="confirmSuggestion" data-i="${i}" class="main">Confirmer ${esc(value)}</button></div>`)
+  if(idx!==undefined){dialog.classList.add('source-modal');loadPreview(dialog.querySelector('.source-viewer'),idx)}
+  break
+ }
+ case 'confirmSuggestion':{const row=state.rows[i];if(row&&pendingSuggestion(row)){row[row.suggestion.field]=row.suggestion.value;delete row.suggestion;dialog.close();save();render()}break}
  case 'rowSource':{const row=currentRows()[i],index=row?.sourceRefs?.find(n=>sourcePages[n]);if(index!==undefined)sourceModal(index,row);break}
  case 'zoomImage':{const frame=b.closest('.source-viewer').querySelector('.source-frame'),zoom=frame.classList.toggle('zoomed');b.textContent=zoom?'Zoom −':'Zoom +';break}
  case 'attention':{const flags=allFlags();currentRows().sort((a,b)=>Number(!!flags.get(b).length)-Number(!!flags.get(a).length));save();render();break}

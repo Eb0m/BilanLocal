@@ -379,3 +379,5 @@ footer button{padding:6px}dialog{padding:16px}label{font-size:13px}
  .camera-action{display:inline-flex;font-size:14px;min-height:44px}
  .attention-bar{padding:8px}.attention-bar .small{font-size:13px}
 }
+
+.suggestion-action{margin:5px 0 0;font-size:13px;padding:8px 11px;min-height:44px}

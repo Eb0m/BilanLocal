@@ -4,13 +4,13 @@ const source = `
 Hématies|789-8|T/L|globules rouges,erythrocytes,rbc
 Hémoglobine|718-7|g/dL g/L|hb,hgb
 Hématocrite|4544-3|%|hct
-VGM|787-2|fL|volume globulaire moyen,mcv
-TCMH|785-6|pg|teneur corpusculaire moyenne en hemoglobine,mch
-CCMH|786-4|g/dL g/L|mchc
-IDR|788-0|%|rdw,indice de distribution des globules rouges
+VGM|787-2|fL|volume globulaire moyen,mcv,v g m
+TCMH|785-6|pg|teneur corpusculaire moyenne en hemoglobine,mch,t c m h
+CCMH|786-4|g/dL g/L|mchc,c c m h
+IDR|788-0|%|rdw,indice de distribution des globules rouges,i d r
 Leucocytes|6690-2|G/L /mm³|globules blancs,wbc
 Plaquettes|777-3|G/L /mm³|thrombocytes,plt
-Volume plaquettaire moyen|32623-1|fL|vpm,mpv
+Volume plaquettaire moyen|32623-1|fL|vpm,mpv,v p m
 Plaquettocrite||%
 Réticulocytes|14196-0|G/L
 Réticulocytes en %|17849-1|%|reticulocytes

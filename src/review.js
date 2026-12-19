@@ -1,4 +1,4 @@
-import {match,norm,isValid,reference} from './core.js'
+import {match,norm,isValid,isReadableReference,metricKey} from './core.js'
 import {matchVaccine,vnorm,vaccineDate} from './vaccines.js'
 // A source is linked only when the exact extracted line(s) occur on a page.
 // Multiple occurrences remain explicitly ambiguous, never assigned by guess.
@@ -10,26 +10,27 @@ export function attachSources(entries,pages,offset=0){
   return {...row,sourceRefs}
  })
 }
-export function analysisKey(r){
- const item=match(r.name,r.unit)
- return (item?.code||norm(r.name))+'|'+r.unit.trim().replace(/\s/g,'').replace(/μ/g,'µ').replace(/l$/i,'L')
-}
+export const analysisKey=metricKey
 const sameAnalysis=(a,b)=>analysisKey(a)===analysisKey(b)
 export function sourceFlags(row,pages){
  const refs=Array.isArray(row.sourceRefs)?row.sourceRefs:[]
- const result=row.rereadConflict?['Nouvelle lecture différente · valeur conservée']:[]
+ const result=[...(row.reviewWarnings||[])]
+ if(row.rereadConflict)result.push('Nouvelle lecture différente · valeur conservée')
  if(refs.length>1)result.push('Plusieurs pages possibles')
- const relevant=refs.map(i=>pages[i]).filter(Boolean)
- if(relevant.some(p=>p.confidence!==null&&p.confidence<85))result.push('Lecture optique incertaine sur la page')
- if(relevant.some(p=>(p.notes||[]).some(n=>/diff[ée]rent|concordent|ambigu|ant[ée]rieur|[ée]chou[ée]|suppl[ée]mentaire/.test(n.toLowerCase()))))result.push('Divergence ou colonnes à vérifier sur la page')
- return result
+ // Global OCR confidence and column headings belong to the document-level
+ // notes, not to unrelated result cards. Only a specific matching issue
+ // may be shown beside a laboratory observation.
+ if(row.unit)for(const p of refs.map(i=>pages[i]).filter(Boolean))
+  for(const issue of p.issues||[])if(issue.key===metricKey(row))result.push(issue.message)
+ return [...new Set(result)]
 }
 export function analysisFlags(row,rows,pages,counts){
  const flags=sourceFlags(row,pages),item=match(row.name,row.unit)
+ if(row.suggestion&&row[row.suggestion.field]===row.suggestion.from)flags.push(row.suggestion.message)
  if(!row.name.trim()||!isValid(row.value)||!row.unit.trim()||(!/\d/.test(row.value)&&row.unit!=='—'))flags.push('Nom, valeur ou unité à compléter')
  else if(!item?.code)flags.push('Correspondance Santé non trouvée')
  if(row.name&&row.unit&&(counts?counts.get(analysisKey(row))>1:rows.some(r=>r!==row&&sameAnalysis(r,row))))flags.push('Doublon possible')
- if(row.ref&&/\d/.test(row.ref)&&reference(row).low==null&&!/^\s*[<>≤≥]=?\s*-?\d+(?:[.,]\d+)?\s*$/.test(row.ref))flags.push('Référence à comparer au document')
+ if(row.ref&&/\d/.test(row.ref)&&!isReadableReference(row.ref))flags.push('Référence à comparer au document')
  return flags
 }
 export function vaccineFlags(row,rows,pages,today,birth=''){

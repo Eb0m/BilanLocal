@@ -48,7 +48,7 @@ export async function readFiles(files,notify,force,vaccine=false){
          notify('Page '+n+' sur '+doc.numPages)
          const page=await doc.getPage(n)
          notify('Page '+n+' sur '+doc.numPages+' · lecture du texte PDF…')
-         let text='',confidence=null,method='pdf',pageNotes=[]
+         let text='',confidence=null,method='pdf',pageNotes=[],issues=[]
          try{text=lines((await page.getTextContent()).items)}catch{pageNotes.push('Le texte de cette page est illisible. Lecture optique utilisée.')}
          let largeImage=false
          if(!force&&!needs(text)){
@@ -71,7 +71,7 @@ export async function readFiles(files,notify,force,vaccine=false){
              confidence=recognized.confidence;method='mixte'
              const combined=combine(text,recognized.text,{force})
              text=combined.text
-             pageNotes.push(...combined.notes)
+             pageNotes.push(...combined.notes);issues.push(...(combined.issues||[]))
            }catch(e){
              if(!text.trim())throw e
              pageNotes.push('La lecture optique a échoué. Le texte du PDF a été conservé.')
@@ -80,7 +80,7 @@ export async function readFiles(files,notify,force,vaccine=false){
          if(confidence!==null&&confidence<85)pageNotes.push('Reconnaissance optique incertaine sur cette page : vérifiez particulièrement les caractères et les chiffres.')
          if(!vaccine&&/ant[ée]riorit[ée]|r[ée]sultats? ant[ée]rieurs?|historique des r[ée]sultats/i.test(text))pageNotes.push('Des résultats antérieurs sont mentionnés : vérifiez la colonne du prélèvement actuel.')
          notes.push(...pageNotes.map(note=>'Document '+(fileIndex+1)+' · page '+n+' · '+note))
-         pages.push({file,page:n,total:doc.numPages,text,method,confidence,notes:pageNotes})
+         pages.push({file,page:n,total:doc.numPages,text,method,confidence,notes:pageNotes,issues})
          results.push(text)
          page.cleanup()
        }
@@ -104,7 +104,7 @@ export async function readFiles(files,notify,force,vaccine=false){
        }finally{URL.revokeObjectURL(url)}
      }
    }
-   return {text:results.join(vaccine?'\f':'\n'),notes:[...new Set(notes)],hasPdf,pages}
+   return {text:results.join('\f'),notes:[...new Set(notes)],hasPdf,pages}
  }finally{
    await doc?.destroy()
    await worker?.terminate()

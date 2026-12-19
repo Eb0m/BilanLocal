@@ -45,6 +45,57 @@ export function parse(text){
  }
  return {rows,skipped,date,conflict}
 }
+// Prefer the actual text of a PDF. OCR can recover missing lines but must not
+// silently replace a parsed result, infer its units, or combine different draws.
+const dateLine=d=>'Date de prélèvement : '+d
+const sameAnalysis=(a,b)=>{
+ const x=match(a.name,a.unit),y=match(b.name,b.unit)
+ return norm(a.name)===norm(b.name)||!!(x?.code&&x.code===y?.code)
+}
+const comparable=v=>v.trim().replaceAll(',','.').replace(/\s/g,'').replace('≤','<=').replace('≥','>=')
+export function needsOpticalRead(text,hasLargeImage=false){
+ const parsed=parse(text)
+ if(!parsed.rows.length||hasLargeImage||parsed.conflict)return true
+ // Detect plausible result lines that the native parser couldn't recognize.
+ return parsed.skipped.some(line=>{
+   if(!/\d/.test(line))return false
+   const words=norm(line)
+   return catalog.some(c=>c.aliases.some(a=>norm(a).length>=3&&(words===norm(a)||words.startsWith(norm(a)+' '))))||
+     /\d[.,]?\d*\s*(?:[µμmngk]?g\s*\/\s*[dDmM]?L|[mµμ]?mol\s*\/\s*L|[Uu]I?\s*\/\s*L|%|G\s*\/\s*L|T\s*\/\s*L)\b/i.test(line)
+ })
+}
+export function combinePageReadings(native,optical,{force=false}={}){
+ const a=parse(native),b=parse(optical),notes=[]
+ // Never merge two visible sampling dates or a page containing multiple dates.
+ if(a.conflict||b.conflict||a.date&&b.date&&a.date!==b.date){
+   notes.push('Les deux lectures ne concordent pas sur la date du prélèvement. Vérifiez le document et séparez les bilans si nécessaire.')
+   const text=a.rows.length||a.date||a.conflict?native:optical
+   return {text,notes}
+ }
+ const date=a.date||b.date
+ const withDate=(text,parsed)=>date&&!parsed.date?dateLine(date)+'\n'+text:text
+ if(force&&b.rows.length&&b.rows.length>=a.rows.length)return {text:withDate(optical,b),notes:['Nouvelle lecture optique : vérifiez toutes les valeurs par rapport au document original.']}
+ if(!a.rows.length){
+   if(b.rows.length)return {text:withDate(optical,b),notes:['Lecture optique automatique utilisée : vérifiez les valeurs reconnues.']}
+   return {text:withDate(native.trim()?native:optical,native.trim()?a:b),notes:['Aucune analyse reconnue sur une page. Vérifiez les lignes non importées.']}
+ }
+ if(!b.rows.length)return {text:withDate(native,a),notes:force?['La nouvelle lecture optique n’a reconnu aucun résultat supplémentaire sur une page. Le texte du PDF a été conservé.']:[]}
+ const extra=[]
+ for(const r of b.rows){
+   const existing=a.rows.filter(x=>sameAnalysis(x,r))
+   if(existing.length){
+     if(!existing.some(x=>x.unit===r.unit&&comparable(x.value)===comparable(r.value)))notes.push('Lecture différente pour '+r.name+' : le texte du PDF a été conservé. Vérifiez sur l’original.')
+     continue
+   }
+   if(!match(r.name,r.unit)?.code||b.rows.filter(x=>sameAnalysis(x,r)).length>1||extra.some(x=>sameAnalysis(x,r))){
+     notes.push('Une ligne optique ambiguë n’a pas été ajoutée : '+r.original)
+     continue
+   }
+   extra.push(r)
+ }
+ if(extra.length)notes.push(extra.length+' analyse(s) supplémentaire(s) détectée(s) par OCR. Vérifiez ces résultats sur le document.')
+ return {text:withDate(native,a)+(extra.length?'\n'+extra.map(r=>r.original).join('\n'):''),notes}
+}
 const ucum={'G/L':'10*9/L','T/L':'10*12/L','/mm³':'/mm3','mL/min/1,73m²':'mL/min/{1.73_m2}',ratio:'1',pH:'[pH]',mmHg:'mm[Hg]','mm/h':'mm/h'}
 function quantity(value,unit){
  const code=ucum[unit]||unit.replace(/µ/g,'u').replace('UI','[IU]').replace('24h','(24.h)')

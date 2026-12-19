@@ -1,6 +1,6 @@
 import {createWorker} from 'tesseract.js'
 import {gunzipSync} from 'fflate'
-import {parse} from './core.js'
+import {needsOpticalRead,combinePageReadings} from './core.js'
 const data=/*BINARY*/{}
 const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0))
 const jsURL=name=>URL.createObjectURL(new Blob([gunzipSync(bytes(data[name]))],{type:'text/javascript'}))
@@ -17,7 +17,8 @@ function lines(items){
 }
 export async function readFiles(files,notify,force){
  let worker,workerPath,doc
- const results=[]
+ const results=[],notes=[]
+ let hasPdf=false
  async function scan(canvas){
    notify('IA locale · Reconnaissance du document…')
    if(!worker){
@@ -35,6 +36,7 @@ export async function readFiles(files,notify,force){
      if(file.size>35*1024*1024)throw Error('Fichier trop volumineux. Utilisez des fichiers de moins de 35 Mo.')
      notify('Lecture locale du document…')
      if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
+       hasPdf=true
        if(!pdfModule){
          pdfModule=await import(jsURL('pdf'))
          pdfModule.GlobalWorkerOptions.workerSrc=jsURL('pdfWorker')
@@ -43,14 +45,34 @@ export async function readFiles(files,notify,force){
        for(let n=1;n<=doc.numPages;n++){
          notify('Page '+n+' sur '+doc.numPages)
          const page=await doc.getPage(n)
-         let text=force?'':lines((await page.getTextContent()).items)
-         if(text.trim().length<12||!parse(text).rows.length){
+         notify('Page '+n+' sur '+doc.numPages+' · lecture du texte PDF…')
+         let text=''
+         try{text=lines((await page.getTextContent()).items)}catch{notes.push('Le texte d’une page est illisible. Lecture optique utilisée.')}
+         let largeImage=false
+         if(!force&&!needsOpticalRead(text)){
+           try{
+             const ops=await page.getOperatorList(),O=pdfModule.OPS
+             largeImage=ops.fnArray.some((op,i)=>{
+               const args=ops.argsArray[i]||[]
+               const size=op===O.paintImageXObject?[args[1],args[2]]:op===O.paintInlineImageXObject?[args[0]?.width,args[0]?.height]:[0,0]
+               return size[0]>=300&&size[1]>=250&&size[0]*size[1]>=250000
+             })
+           }catch{/* optional image detection; native reading remains usable */}
+         }
+         if(force||needsOpticalRead(text,largeImage)){
            const v=page.getViewport({scale:1}),viewport=page.getViewport({scale:Math.min(3,2400/Math.max(v.width,v.height))})
            const canvas=document.createElement('canvas')
            canvas.width=viewport.width;canvas.height=viewport.height
-           await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise
-           const recognized=await scan(canvas)
-           if(force||parse(recognized).rows.length>parse(text).rows.length||text.trim().length<12)text=recognized
+           try{
+             await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise
+             const recognized=await scan(canvas)
+             const combined=combinePageReadings(text,recognized,{force})
+             text=combined.text
+             notes.push(...combined.notes.map(note=>'Page '+n+' · '+note))
+           }catch(e){
+             if(!text.trim())throw e
+             notes.push('Page '+n+' · La lecture optique a échoué. Le texte du PDF a été conservé.')
+           }finally{canvas.width=canvas.height=1}
          }
          results.push(text)
          page.cleanup()
@@ -68,7 +90,7 @@ export async function readFiles(files,notify,force){
        }finally{URL.revokeObjectURL(url)}
      }
    }
-   return results.join('\n')
+   return {text:results.join('\n'),notes:[...new Set(notes)],hasPdf}
  }finally{
    await doc?.destroy()
    await worker?.terminate()

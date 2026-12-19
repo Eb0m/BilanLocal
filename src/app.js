@@ -23,7 +23,7 @@ const input=(k,t,v,ph='',type='text')=>`<label>${t}<input name="${k}" type="${ty
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)
 const empty=()=>({person:{name:'',family:'',given:'',gender:'',birth:''},date:'',rows:[],vax:null})
 const key='BilanLocal.v1'
-let prepared=null
+let prepared=null,readingNotes=[],replayFiles=[]
 const freshEntry=()=>({query:'',index:null,name:'',value:'',unit:'',ref:''})
 let entry=freshEntry()
 let state=empty(),stage=1,method='file',raw='',missed=[],busy=false,remember=false,identity=false,offline=location.protocol==='file:',demo=false
@@ -38,7 +38,7 @@ function save(){
  }catch{if(remember){remember=identity=false;notice('Mémoire du navigateur indisponible. Rien n’a pu être enregistré.')}}
 }
 function reset(vax=false){
- remember=identity=demo=false;state=empty();stage=1;raw='';missed=[];method='file';entry=freshEntry()
+ readingNotes=[];replayFiles=[];remember=identity=demo=false;state=empty();stage=1;raw='';missed=[];method='file';entry=freshEntry()
  if(vax)state.vax={kind:'Grippe saisonnière',name:'',place:'',lot:''}
  save();render(true)
 }
@@ -62,7 +62,7 @@ function start(){
  <button type="button" class="hint hint-button" data-action="${method==='file'?'ocrInfo':'privacy'}" aria-haspopup="dialog" aria-label="Vos analyses restent sur cet appareil. En savoir plus.">${icon('shield')}<span>Vos analyses restent sur cet appareil.</span></button>`
  const area=$('#method')
  if(method==='file'){
-  area.innerHTML=`<div class="drop" id="drop"><div class="stamp">${icon('upload')}</div><h2>Importez votre bilan</h2><p>PDF, JPG ou PNG · 35 Mo par fichier</p>${btn('browse','Choisir un fichier','main')}<input type="file" id="file" accept=".pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden><label class="check small"><input type="checkbox" id="force">Forcer la lecture optique du PDF</label></div>`
+  area.innerHTML=`<div class="drop" id="drop"><div class="stamp">${icon('upload')}</div><h2>Importez votre bilan</h2><p>PDF, JPG ou PNG · 35 Mo par fichier</p>${btn('browse','Choisir un fichier','main')}<input type="file" id="file" accept=".pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden></div>`
   const drop=$('#drop')
   drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')}
   drop.ondragleave=()=>drop.classList.remove('over')
@@ -119,14 +119,30 @@ function ingest(){
  state.rows.push(...result.rows);missed.push(...result.skipped);raw=''
  stage=2;save();render(true)
 }
-async function process(files){
+async function process(files,{retry=false}={}){
  if(!files.length||busy)return
- const force=$('#force')?.checked
- busy=true;panel.innerHTML='<div class="drop"><h2 id="progress">IA locale · Préparation…</h2><progress></progress><p>Le modèle embarqué lit votre document sur cet appareil. Gardez cet onglet ouvert.</p></div>'
+ const batch=[...files],allowReplay=!state.rows.length&&!state.vax
+ busy=true;panel.innerHTML='<div class="drop"><h2 id="progress">Lecture automatique…</h2><progress></progress><p>Le document est lu directement sur cet appareil. Gardez cet onglet ouvert.</p></div>'
  try{
-   raw=await readFiles([...files],s=>$('#progress').textContent=s,force)
-   ingest()
- }catch(e){render();alertUser(e.name==='PasswordException'?'Ce PDF est verrouillé. Importez une copie déverrouillée.':'Lecture impossible. Essayez un PDF non protégé ou une image JPG ou PNG de moins de 35 Mo.')}
+   const result=await readFiles(batch,s=>$('#progress').textContent=s,retry)
+   if(retry){
+     const parsed=parse(result.text)
+     if(parsed.conflict||!parsed.rows.length){render();return alertUser('La seconde lecture n’a pas donné de bilan exploitable. Les résultats actuels ont été conservés.')}
+     if(parsed.rows.length<state.rows.length){render();return alertUser('La seconde lecture a reconnu moins de résultats. Votre bilan actuel a été conservé. Corrigez les lignes manquantes à la main.')}
+     if(parsed.date&&state.date&&parsed.date!==state.date){render();return alertUser('La nouvelle lecture indique une autre date. Votre bilan actuel est conservé. Vérifiez le document.')}
+     state.rows=parsed.rows;missed=parsed.skipped
+     if(parsed.date)state.date=parsed.date
+     readingNotes=result.notes;raw='';stage=2;save();render(true)
+     notice('Nouvelle lecture terminée. Vérifiez les résultats avant l’ajout.',true)
+   }else{
+     // Only retain the first imported batch for an explicit re-read; never
+     // replace a collection built from several separate imports.
+     replayFiles=allowReplay&&result.hasPdf?batch:[]
+     readingNotes=allowReplay?result.notes:[...readingNotes,...result.notes]
+     raw=result.text
+     ingest()
+   }
+ }catch(e){render();alertUser(e.name==='PasswordException'?'Ce PDF est verrouillé. Importez une copie déverrouillée.':retry?'La nouvelle lecture a échoué. Les résultats actuels ont été conservés.':'Lecture impossible. Essayez un PDF non protégé ou une image JPG ou PNG de moins de 35 Mo.')}
  finally{busy=false}
 }
 function profile(){
@@ -154,6 +170,8 @@ function review(){
  ${v?`<div class="grid"><label>Vaccination<select name="kind">${['Grippe saisonnière','COVID-19','Autre'].map(x=>opt(x,x,v.kind)).join('')}</select></label>${input('product','Nom exact du vaccin',v.name)}${input('lot','Lot · facultatif',v.lot)}${input('place','Lieu · facultatif',v.place)}</div>`:''}
  ${input('date',v?'Date de vaccination':'Date de prélèvement',state.date,'','date')}${profile()}
  ${v?'':`<div class="review-summary"><strong>${state.rows.length} analyse${state.rows.length>1?'s':''} à vérifier</strong><span>${state.rows.filter(r=>!match(r.name,r.unit)?.code).length} sans correspondance Santé</span></div><div class="warn">Comparez chaque valeur, unité et date au document original. La lecture peut omettre des lignes ou des virgules. Les intervalles viennent du bilan.</div>
+ ${readingNotes.length?`<details ${readingNotes.some(n=>/différente|ambiguë|date|échoué|supplémentaire|Aucune analyse/.test(n))?'open':''}><summary>Points à vérifier après la lecture (${readingNotes.length})</summary><ul>${readingNotes.map(note=>'<li>'+esc(note)+'</li>').join('')}</ul></details>`:''}
+ ${replayFiles.length?`<div class="line"><span class="small">Résultats incorrects ou manquants ?</span>${btn('retryRead','Relire le PDF','link','file')}</div>`:''}
  ${missed.length?`<details><summary>${missed.length} ligne${missed.length>1?'s':''} non importée${missed.length>1?'s':''}</summary><p class="small">Corrigez les lignes utiles en séparant les colonnes par des points-virgules. Retirez les autres.</p><textarea id="repair" aria-label="Lignes non importées" spellcheck="false">${esc(missed.join('\n'))}</textarea><button data-action="repair" class="link">Relire les lignes corrigées</button></details>`:''}
  <div class="line"><h3>${state.rows.length} résultat${state.rows.length>1?'s':''}</h3>${btn('sort','Grouper par catégorie','link')}</div>
  <datalist id="units">${[...new Set(catalog.flatMap(c=>c.units))].map(x=>opt(x,x)).join('')}</datalist>
@@ -244,14 +262,14 @@ async function download(shc){
 }
 const promptText='Transcris uniquement les résultats de ce compte rendu, sans interprétation. Commence par « Date de prélèvement : AAAA-MM-JJ » (date réelle du bilan). Puis fournis un tableau Markdown à 4 colonnes : Analyse | Résultat | Unité | Valeurs de référence. Une analyse par ligne. Reproduis exactement les noms, résultats, décimales, signes et unités du document, sans conversion. Pour un résultat qualitatif, écris — dans la colonne unité. Laisse la référence vide si absente. Ne mélange pas les résultats antérieurs. Ne retranscris aucune identité et n’invente aucune valeur. Signale les éléments illisibles à part. Ne mets pas le tableau dans un bloc de code.'
 const info={
- ocrInfo:()=>show('Vos analyses restent sur cet appareil',`<div class="good">${icon('shield')}Tesseract.js 6.0.1 · Reconnaissance optique locale</div><p>Le moteur et son modèle sont intégrés à BilanLocal. Aucun fichier ni résultat n’est envoyé à un serveur d’IA pendant la lecture. Aucun compte n’est nécessaire.</p><h3>Quelle IA lit le document ?</h3><p>Tesseract utilise un réseau neuronal LSTM entraîné à reconnaître les caractères. Le modèle français est inclus dans BilanLocal et s’exécute dans votre navigateur, sans ChatGPT, Ollama ou API distante.</p><h3>Et les PDF ?</h3><p>PDF.js récupère directement le texte lorsqu’il est disponible. Si le texte n’est pas exploitable ou si le PDF est scanné, Tesseract lit l’image. BilanLocal associe ensuite les résultats aux analyses de son catalogue grâce à des règles locales.</p><h3>Ce que le moteur ne fait pas</h3><p>Il n’interprète pas vos résultats médicaux et peut mal lire certains caractères, unités ou colonnes. Vérifiez le bilan avant l’ajout. La lecture est gratuite et fonctionne hors ligne une fois la page chargée.</p>`),
+ ocrInfo:()=>show('Vos analyses restent sur cet appareil',`<div class="good">${icon('shield')}Tesseract.js 6.0.1 · Reconnaissance optique locale</div><p>Le moteur et son modèle sont intégrés à BilanLocal. Aucun fichier ni résultat n’est envoyé à un serveur d’IA pendant la lecture. Aucun compte n’est nécessaire.</p><h3>Quelle IA lit le document ?</h3><p>Tesseract utilise un réseau neuronal LSTM entraîné à reconnaître les caractères. Le modèle français est inclus dans BilanLocal et s’exécute dans votre navigateur, sans ChatGPT, Ollama ou API distante.</p><h3>Et les PDF ?</h3><p>PDF.js récupère directement le texte lorsqu’il est disponible. Si des résultats semblent manquer ou si une grande image est détectée, Tesseract analyse aussi la page. Les valeurs du texte PDF sont privilégiées et les divergences sont signalées. Vous pouvez relire le PDF depuis l’écran de vérification. BilanLocal associe ensuite les résultats aux analyses de son catalogue grâce à des règles locales.</p><h3>Ce que le moteur ne fait pas</h3><p>Il n’interprète pas vos résultats médicaux et peut mal lire certains caractères, unités ou colonnes. Vérifiez le bilan avant l’ajout. La lecture est gratuite et fonctionne hors ligne une fois la page chargée.</p>`),
 
  privacy:()=>show('Traitement local',`<div class="good">${icon('shield')}Lecture, vérification et création des fichiers sur cet appareil.</div>
  <h3>Que voit l’hébergeur ?</h3><p>Il reçoit les requêtes de chargement et de mise à jour de l’application, dont votre adresse IP. Le code de BilanLocal ne transmet ni document ni résultat. Les outils de lecture sont intégrés. Aucun traceur ni publicité. Le lien d’ajout utilise le fragment d’URL (après #) : le navigateur ne transmet pas les résultats au serveur HTTP d’Apple. Santé reçoit la carte et peut vérifier son émetteur selon ses propres règles.</p>
  <h3>Faites le test</h3><p>${offline?'Le mode hors ligne est prêt.':'Gardez la page ouverte une fois chargée.'} Activez le mode avion, importez un exemple et préparez-le sans vous reconnecter. L’ouverture et la vérification dans Santé dépendent d’iOS.</p>
  <h3>Ce qui reste sur l’appareil</h3><p>Le document est lu en mémoire. Par défaut, aucun brouillon n’est sauvegardé par l’app. Si vous activez la mémoire locale, le brouillon reste en clair dans ce navigateur jusqu’à son effacement. Les autres pages du même domaine peuvent y avoir accès.</p>
  <p>Les extensions, claviers connectés, traductions, sauvegardes système, services d’IA externes et destinations d’export ont leurs propres règles. « Effacer » ne supprime pas les fichiers téléchargés.</p>`),
- help:()=>show('Guide de BilanLocal',`<h3>1. Importez un seul prélèvement</h3><p>Choisissez un PDF ou photographiez votre bilan. Tesseract.js reconnaît le texte des scans sur votre appareil, tandis que PDF.js lit le texte des PDF natifs. Pour une saisie à la main, choisissez une analyse et recopiez son résultat. Si vous utilisez une autre IA, copiez nos consignes et collez le tableau obtenu. Vous pouvez sélectionner plusieurs pages d’un même bilan. Si un PDF scanné passe mal, forcez la lecture optique.</p>
+ help:()=>show('Guide de BilanLocal',`<h3>1. Importez un seul prélèvement</h3><p>Choisissez un PDF ou photographiez votre bilan. Tesseract.js reconnaît le texte des scans sur votre appareil, tandis que PDF.js lit le texte des PDF natifs. Pour une saisie à la main, choisissez une analyse et recopiez son résultat. Si vous utilisez une autre IA, copiez nos consignes et collez le tableau obtenu. Vous pouvez sélectionner plusieurs pages d’un même bilan. La lecture optique se déclenche automatiquement si le texte PDF paraît incomplet. Si des valeurs manquent, utilisez « Relire le PDF » à la vérification ou corrigez-les à la main.</p>
  <h3>2. Relisez le document</h3><p>Une valeur comme 0,92 reste 0,92. Vérifiez les virgules, les unités, les doublons et les lignes absentes. Le code LOINC dépend de l’analyse et de l’unité. Une ligne libre vous permet d’ajouter une analyse manquante.</p>
  <h3>3. Ajoutez à Santé</h3><p>Renseignez votre identité, vérifiez les lignes et touchez Ajouter à Apple Santé sur iPhone. Confirmez dans Santé. La carte personnelle est non certifiée et son import dépend d’iOS. Le JSON FHIR reste disponible en secours.</p>
  <details><summary>Comment lire les intervalles ?</summary><p>La comparaison se limite aux bornes numériques indiquées dans votre bilan. Aucun diagnostic n’est établi. Gardez votre document original.</p></details>
@@ -260,8 +278,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.2.1 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.2.1 · Interface de scan épurée et informations sur le moteur OCR accessibles depuis le lien de confidentialité. Saisie et transfert Apple Santé inchangés.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.3 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.3 · Lecture PDF automatique, comparaison avec l’OCR en cas de lecture incomplète et relance du document depuis la vérification. Saisie et transfert Apple Santé inchangés.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -284,6 +302,8 @@ document.addEventListener('click',async e=>{
  case 'new':case 'newVax':dialog.close();reset(action==='newVax');break
  case 'paste':case 'edit':case 'file':method=action;render();break
  case 'browse':$('#file').click();break
+ case 'retryRead':if(replayFiles.length)show('Relire le PDF ?',`<p>Le moteur va lire les pages comme des images. Cela peut prendre plus de temps. La nouvelle lecture remplacera les analyses du bilan en cours si elle en reconnaît au moins autant ; les corrections manuelles devront être vérifiées. Sans résultat exploitable, votre bilan actuel sera conservé.</p><div class="actions">${btn('close','Annuler','secondary')}${btn('doRetry','Relire le document','main')}</div>`);break
+ case 'doRetry':dialog.close();await process(replayFiles,{retry:true});break
  case 'prompt':info.prompt();break
  case 'copy':try{await navigator.clipboard.writeText(promptText);b.textContent='Consignes copiées ✓'}catch{info.prompt();$('#prompt').select()}break
  case 'clipboard':try{const t=await navigator.clipboard.readText();if(t.trim()){raw=t;if(!state.rows.length)demo=false;render();$('#raw').focus()}else alertUser('Le presse-papiers est vide. Copiez le texte de votre bilan ou utilisez un appui long pour le coller.')}catch{$('#raw').focus();notice('Collez votre texte dans le champ (appui long sur téléphone).')}break
@@ -295,7 +315,7 @@ document.addEventListener('click',async e=>{
   if(!result.rows.length&&result.skipped.length)return alertUser('Utilisez la forme Analyse ; Résultat ; Unité ; Référence.')
   missed=result.skipped;state.rows.push(...result.rows);save();render();break
  }
- case 'parse':if(!raw.trim())return alertUser('Collez le texte ou le tableau de votre bilan dans le champ.');ingest();break
+ case 'parse':if(!raw.trim())return alertUser('Collez le texte ou le tableau de votre bilan dans le champ.');if(state.rows.length)replayFiles=[];ingest();break
  case 'choose':{const c=catalog[i];entry={...freshEntry(),index:i,name:c.name,unit:c.units.length===1?c.units[0]:''};render();$('#entry-value').focus();break}
  case 'manual-custom':entry={...freshEntry(),index:-1,name:entry.query};render();$('#entry-name').focus();break
  case 'manual-change':entry=freshEntry();render();$('#query').focus();break

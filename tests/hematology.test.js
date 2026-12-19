@@ -145,3 +145,37 @@ test('Les pourcentages leucocytaires ne sont ni exportés ni conservés comme r�
   assert.ok(!codes.includes('706-2')&&!codes.includes('770-8'))
  }
 })
+
+test('Correction OCR unique LDR → IDR dans un hémogramme : valeur et référence intactes',()=>{
+ const p=parse('Hémogramme\nHémoglobine 12,7 g/dL (11-16)\nCCMH 32,2 g/dL (31-36)\nL.D.R. 12,3 % (11-15)')
+ const r=p.rows.find(r=>r.name==='IDR')
+ assert.ok(r)
+ assert.equal(r.value,'12,3');assert.equal(r.unit,'%');assert.equal(r.ref,'(11-15)')
+ assert.equal(match(r.name,r.unit).code,'788-0');assert.equal(r.suggestion,undefined)
+ assert.deepEqual(r.autoCorrection,{field:'name',from:'L.D.R.',value:'IDR'})
+ assert.equal(r.original,'L.D.R. 12,3 % (11-15)')
+ assert.ok(healthRows({rows:p.rows}).includes(r))
+ assert.ok(!analysisFlags(r,p.rows,[]).length)
+})
+test('Pas de correction automatique de LDR hors contexte ou en présence d’un IDR concurrent',()=>{
+ for(const t of ['LDR 12,3 % (11-15)','Hémoglobine 12,7 g/dL\nCCMH 32 g/dL\nIDR 12 %\nLDR 13 %','Hémoglobine 12,7 g/dL\nCCMH 32 g/dL\nLDR 13 %\fIDR 12 %']){
+  const p=parse(t),r=p.rows.find(r=>r.name==='LDR')
+  assert.ok(r?.suggestion)
+  assert.equal(match(r.name,r.unit),undefined)
+ }
+ const p=parse('Hémoglobine 12,7 g/dL\nCCMH 32 g/dL\nVGM 88 iL')
+ assert.equal(p.rows.at(-1).unit,'iL')
+ assert.equal(p.rows.at(-1).suggestion.value,'fL')
+})
+test('Les deux concentrations concordantes lues dans des unités distinctes écartent une alerte sur le seul pourcentage',()=>{
+ const p=parse('Leucocytes 6 G/L (4-11)\nNeutrophiles 600 % Soit 3,60 G/L (1,70-7,10)\n3 600 /mm3 (1 700-7 100)\nMonocytes 90 % Soit 0,54 G/L (0,15-1,10)\n540 /mm3 (150-1 100)')
+ for(const r of healthRows({rows:p.rows}))assert.deepEqual(analysisFlags(r,p.rows,[]),[],r.name)
+ assert.equal(healthRows({rows:p.rows}).length,3)
+})
+test('Une concentration non corroborée ou réellement contradictoire reste à vérifier',()=>{
+ for(const t of ['Neutrophiles 600 % Soit 3,60 G/L (1,70-7,10)','Neutrophiles 600 % Soit 3,60 G/L (1,70-7,10)\n3 900 /mm3 (1 700-7 100)','Neutrophiles 600 % Soit 3,60 G/L (1,70-7,10)\n3 600 /mm3 (2 000-7 100)']){
+  const p=parse(t),r=healthRows({rows:p.rows})[0]
+  assert.ok(analysisFlags(r,p.rows,[]).length,t)
+  assert.equal(r.value,'3,60')
+ }
+})

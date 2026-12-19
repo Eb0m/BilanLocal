@@ -456,3 +456,10 @@ footer button{padding:6px}dialog{padding:16px}label{font-size:13px}
  .lab-edit-button{min-width:36px;width:36px}
  .lab-description strong{font-size:12px}.lab-number{font-size:14px}.lab-reference>span{font-size:11px}
 }
+
+.lab-bottom{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.lab-bottom .link{min-height:44px;padding:5px 0;font-size:13px}
+.lab-import-details{border:0;border-top:1px solid var(--edge);border-radius:0;padding:10px 0 2px;background:transparent}
+.lab-import-details>summary{font-size:13px;font-weight:550;color:var(--muted)}
+.lab-import-details[open]>details{margin-top:10px}
+.lab-missing .lab-reference span{font-size:12px;color:var(--muted)}

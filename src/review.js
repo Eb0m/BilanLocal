@@ -1,4 +1,4 @@
-import {match,norm,isValid,isReadableReference,metricKey} from './core.js'
+import {match,norm,isValid,isReadableReference,metricKey,isDifferentialPercent} from './core.js'
 import {matchVaccine,vnorm,vaccineDate} from './vaccines.js'
 // A source is linked only when the exact extracted line(s) occur on a page.
 // Multiple occurrences remain explicitly ambiguous, never assigned by guess.
@@ -31,6 +31,7 @@ export function analysisFlags(row,rows,pages,counts){
  else if(!item?.code)flags.push('Correspondance Santé non trouvée')
  if(row.name&&row.unit&&(counts?counts.get(analysisKey(row))>1:rows.some(r=>r!==row&&sameAnalysis(r,row))))flags.push('Doublon possible')
  if(row.ref&&/\d/.test(row.ref)&&!isReadableReference(row.ref))flags.push('Référence à comparer au document')
+ if(row.original&&!row.ref&&!row.manuallyEdited&&!isDifferentialPercent(row)&&['Hémogramme','Formule leucocytaire'].includes(item?.group))flags.push('Référence non lue : vérifiez si elle figure sur le document.')
  return flags
 }
 export function vaccineFlags(row,rows,pages,today,birth=''){
@@ -46,6 +47,11 @@ export function mergeReread(current, incoming){
  for(const r of incoming){
   const existing=rows.filter(x=>sameAnalysis(x,r))
   if(existing.length){
+   const x=existing[0]
+   if(existing.length===1&&!x.manuallyEdited&&!x.ref&&r.ref&&isReadableReference(r.ref)&&x.value.trim().replace(',','.')===r.value.trim().replace(',','.')&&incoming.filter(y=>sameAnalysis(y,r)).length===1){
+    rows[rows.indexOf(x)]={...x,ref:r.ref,reviewWarnings:[...new Set([...(x.reviewWarnings||[]),'Référence retrouvée lors de la relecture : vérifiez l’original.'])],sourceRefs:[...new Set([...(x.sourceRefs||[]),...(r.sourceRefs||[])])]}
+    continue
+   }
    if(!existing.some(x=>x.value.trim().replace(',','.')===r.value.trim().replace(',','.')&&x.ref.trim()===r.ref.trim())){
     for(const x of existing)rows[rows.indexOf(x)]={...x,rereadConflict:true}
     notes.push('Nouvelle lecture différente pour '+r.name+' : valeur actuelle conservée. Comparez au document original.')

@@ -34,8 +34,10 @@ export const metricKey=r=>{
 // A "Soit" row has two explicitly printed results for the same cell type.
 // Only the leucocyte differential catalogue permits this split, and the
 // printed reference range belongs to the concentration, not the percentage.
-const dualLine=new RegExp(String.raw`^(.+?)\s+(${numberText})\s*%\s*(?:[—–-]\s*)?(?:[a-z]{0,3}soit|=)\s*(${numberText})\s*(G\s*/\s*L|/\s*mm[³3])\s*(.*)$`,'i')
-const continuation=new RegExp(String.raw`^(${numberText})\s*(/\s*mm[³3]|G\s*/\s*L)\s*(.*)$`,'i')
+// The explicit count unit identifies the second value even when OCR drops
+// or garbles the printed "Soit". A bare number is never a count/reference.
+const dualLine=new RegExp(String.raw`^(.+?)\s+(?:(${numberText})\s*)?%\s*(?:(?:[—–:;!|]|-\s)\s*)*(?:(?:[a-z]{0,4}s[o0][i1l]t|=)\s*)?(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+(?:[.,]\d+)?)\s*(G\s*/\s*L|/\s*mm[³3])\s*(.*)$`,'i')
+const continuation=new RegExp(String.raw`^(?:soit\s+|=\s*)?(${numberText})\s*(/\s*mm[³3]|G\s*/\s*L)\s*(.*)$`,'i')
 const simpleLine=new RegExp(String.raw`^(.+?)\s*:?\s+([<>≤≥]=?\s*${numberText}|${numberText})\s*(?:(?:High|Low|H|L)\s+)?([a-zA-Zµμ%/][\wµμ%.\/³²,]*)\s*(.*)$`)
 const differential=(name,unit)=>match(name,unit)?.group==='Formule leucocytaire'
 const counted=(name,unit)=>differential(name,unit)||match(name,unit)?.code==='777-3'
@@ -55,6 +57,12 @@ const bracketedRef=/^\s*\(\s*(?:norme\s*:\s*)?([^)]*)\)\s*(.*)$/i
 function isolateReference(raw){
  const ref=String(raw||'').trim(),r=ref.match(bracketedRef)
  if(r&&isReadableReference(r[1])&&(!r[2]||/^(?:[+-]?\d+(?:[.,]\d+)?\s*)?[;.]?$/.test(r[2])))return '('+r[1]+')'
+ // A lone number after the current unit may be the previous result.
+ if(/^[+-]?\d+(?:[.,]\d+)?$/.test(ref))return ''
+ // Recover explicitly printed bounds even if OCR loses a parenthesis, or
+ // the lab prints them without brackets before a historical result.
+ const bounds=ref.match(new RegExp(String.raw`^[([]?\s*(${numberText}\s*[-–—‑]\s*${numberText})\s*[)\]]?\s+(${numberText})\s*$`))
+ if(bounds&&isReadableReference(bounds[1]))return bounds[1]
  if(r&&/^\/$/.test(r[1].trim()))return ''
  return ref
 }
@@ -82,6 +90,7 @@ export function parse(text,{contextRows=[]}={}){
   if(/liquide\s+(?:pleural|de ponction|c[ée]phalo[- ]rachidien)|origine de la ponction/i.test(page)&&/cytologie|microbiologie/i.test(page)){skipped.push(page);continue}
   for(const raw of page.split(/\r?\n/)){
    let s=raw.replace(/[*_]/g,'').replace(/[\u00a0\u202f]/g,' ').trim()
+   s=s.replace(/\b(\d{1,2})\s*[−–—‑-]\s*(\d{1,2})\s*[−–—‑-]\s*(\d{4})\b/g,'$1-$2-$3')
    s=cleanAccreditation(s).replace(/\s*:\s*(?=[<>≤≥+−-]?[0-9.,])/,' ').replace(/;\s*(?:©)?\s*$/,'')
    if(/^\d{1,2}[-–/.]\d{1,2}[-–/.]\d{4}$/.test(s))continue // unlabeled historical date: never use as the draw date
    if(!s||/^[| :\-]+$/.test(s)||/^\|?\s*(analyse|paramètre|examen)\s*[|;\t]/i.test(s))continue
@@ -97,19 +106,39 @@ export function parse(text,{contextRows=[]}={}){
     if(differential(name,'%')&&differential(name,unit)){
      const percentage={name,value:normalizeNumber(percent),unit:'%',ref:'',original:raw}
      const absolute={name,value:normalizeNumber(value),unit:match(name,unit).units.find(u=>unitKey(u)===unitKey(unit)),ref:isolateReference(ref),original:raw}
-     if(Number(percentage.value.replace(',','.'))>=0&&Number(percentage.value.replace(',','.'))<=100)rows.push(percentage)
-     else{skipped.push(raw);absolute.reviewWarnings=['Pourcentage non reconnu : vérifiez la ligne originale.']}
+     if(percentage.value&&Number(percentage.value.replace(',','.'))>=0&&Number(percentage.value.replace(',','.'))<=100)rows.push(percentage)
+     else if(percentage.value){skipped.push(raw);absolute.reviewWarnings=['Lecture partielle : vérifiez la concentration sur l’original.']}
      rows.push(absolute);previous=absolute;continue
     }
     skipped.push(raw);continue
    }
    const repeat=s.match(continuation)
    if(repeat){
+    // A named percentage immediately followed by an explicitly printed
+    // concentration is one differential, even if OCR lost the first count.
+    // Require a range or a visible "soit"; never join across pages/headings.
+    if(prior&&differential(prior.name,'%')&&prior.unit==='%'&&(isReadableReference(isolateReference(repeat[3]))&&!!isolateReference(repeat[3])||/^soit\b/i.test(s))){
+     const rawUnit=repeat[2].replace(/\s/g,''),item=match(prior.name,rawUnit)
+     if(item){
+      const absolute={name:prior.name,value:normalizeNumber(repeat[1]),unit:item.units.find(u=>unitKey(u)===unitKey(rawUnit)),ref:isolateReference(repeat[3]),original:prior.original+'\n'+raw,reviewWarnings:['Concentration retrouvée sur la ligne suivante : vérifiez l’original.']}
+      rows.push(absolute);previous=absolute
+      // The percentage has no printed interval in this layout.
+      prior.ref='';prior.reviewWarnings=[]
+      continue
+     }
+    }
     if(prior&&counted(prior.name,prior.unit)&&equivalentCount(prior,repeat[1],repeat[2].replace(/\s/g,''))){
      // It is the same explicitly printed count in an alternate unit, not
      // a new observation. The original chosen value remains untouched.
      const r1=reference(prior),r2=reference({value:normalizeNumber(repeat[1]),ref:isolateReference(repeat[3])})
-     if(r1.low!=null&&r2.low!=null){
+     if(r1.low==null&&r2.low!=null){
+      const f=u=>unitKey(u)==='G/L'?1000:1
+      // Exact unit conversion of the explicitly printed alternate interval.
+      const k=f(repeat[2])/f(prior.unit)
+      prior.ref=String(Number((r2.low*k).toPrecision(12)))+' – '+String(Number((r2.high*k).toPrecision(12)))
+      prior.reviewWarnings=[...new Set([...(prior.reviewWarnings||[]),'Référence reprise de l’autre unité imprimée : vérifiez l’original.'])]
+      prior.original+='\n'+raw
+     }else if(r1.low!=null&&r2.low!=null){
       const f=u=>unitKey(u)==='G/L'?1000:1
       if(Math.abs(r1.low*f(prior.unit)-r2.low*f(repeat[2]))>1e-6||Math.abs(r1.high*f(prior.unit)-r2.high*f(repeat[2]))>1e-6){
        prior.reviewWarnings=[...new Set([...(prior.reviewWarnings||[]),'Intervalles différents entre les deux unités imprimées.'])]
@@ -120,6 +149,13 @@ export function parse(text,{contextRows=[]}={}){
     }
     if(prior&&counted(prior.name,prior.unit))prior.reviewWarnings=[...new Set([...(prior.reviewWarnings||[]),'Autre concentration sur la ligne suivante : vérifiez les deux unités et valeurs.'])]
     skipped.push(raw);continue
+   }
+   // Some text extractors emit the reference in a separate visual line.
+   // Accept only a complete, explicitly bracketed interval immediately after
+   // a named quantitative result without a readable reference.
+   if(prior&&prior.unit!=='%'&&(!prior.ref||!isReadableReference(prior.ref))&&/^[([]/.test(s)){
+    const candidate=isolateReference(s)
+    if(reference({ref:candidate,value:''}).low!=null){prior.ref=candidate;prior.original+='\n'+raw;previous=prior;continue}
    }
    let name,value,unit,ref,potentialIDR=false,potentialVGMUnit=false
    // Exact, dimensionless INR with an explicitly printed result.
@@ -158,13 +194,13 @@ export function parse(text,{contextRows=[]}={}){
    if(item)unit=item.units.find(u=>unitKey(u)===unitKey(unit))
    const row={name,value,unit,ref:isolateReference(ref),original:raw}
    if(unit==='%'&&differential(name,unit)&&Number(value.replace(',','.'))>100){skipped.push(raw);continue}
-   if(unit==='%'&&differential(name,unit)&&/\bsoit\b|G\s*\/\s*L|\/\s*mm[³3]/i.test(row.ref)){
+   if(unit==='%'&&differential(name,unit)&&(/\bsoit\b|G\s*\/\s*L|\/\s*mm[³3]/i.test(row.ref)||ref&&(!isReadableReference(row.ref)||/^[+-]?\d+(?:[.,]\d+)?$/.test(ref.trim())))){
     row.ref='';row.reviewWarnings=['Seconde valeur non reconnue : vérifiez la concentration sur le document.'];skipped.push(raw)
    }
    if(potentialIDR&&!item)row.suggestion={field:'name',from:name,value:'IDR',message:'Libellé incertain : vérifiez s’il s’agit de l’IDR sur le document.'}
    if(potentialVGMUnit&&!item)row.suggestion={field:'unit',from:unit,value:'fL',message:'Unité OCR incertaine : vérifiez le fL sur le document.'}
    rows.push(row)
-   if(counted(name,unit)&&unit!=='%')previous=row
+   if(item&&numeric.test(value))previous=row
   }
  }
  // Compare percentages only against explicitly read values from the same
@@ -189,7 +225,7 @@ export function parse(text,{contextRows=[]}={}){
   if(rows.includes(other))other.reviewWarnings=[...new Set([...(other.reviewWarnings||[]),warning])]
  }
  if(total>0){
-  for(const item of paired)if(Math.abs(item.p-item.c/total*100)>Math.max(3,0.12*item.p))reject(item,'Pourcentage et concentration discordants : vérifiez le document.')
+  for(const item of paired)if(Math.abs(item.p-item.c/total*100)>Math.max(3,0.12*item.p))reject(item,'Lecture de la concentration à vérifier sur l’original.')
  }else if(!totals.length){
   // At least three sufficiently precise independent pairs and a majority
   // agreeing on the ratio are required to identify an outlier. The ratio is
@@ -198,7 +234,7 @@ export function parse(text,{contextRows=[]}={}){
   const groups=anchors.map(a=>anchors.filter(b=>Math.abs(a.ratio-b.ratio)<=0.15*Math.max(a.ratio,b.ratio))).sort((a,b)=>b.length-a.length)
   if(anchors.length>=3&&groups[0].length>=2&&groups[0].length>anchors.length/2){
    const ratio=groups[0].map(x=>x.ratio).sort((a,b)=>a-b)[Math.floor(groups[0].length/2)]
-   for(const item of paired)if(Math.abs(item.p-item.c/ratio*100)>Math.max(3,0.15*item.p))reject(item,'Pourcentage discordant avec les autres lignes : vérifiez la virgule sur le document.')
+   for(const item of paired)if(Math.abs(item.p-item.c/ratio*100)>Math.max(3,0.15*item.p))reject(item,'Lecture de la concentration à vérifier sur l’original.')
   }
  }
  // Disjoint ordinary white-cell categories cannot total far above 100%.
@@ -210,7 +246,7 @@ export function parse(text,{contextRows=[]}={}){
   for(const r of percentages){
    if(!rows.includes(r))continue
    const other=paired.find(x=>x.r===r)?.other
-   reject({r,other},'Somme des pourcentages incohérente : vérifiez chaque valeur sur le document.')
+   reject({r,other},'Lecture de la concentration à vérifier sur l’original.')
   }
  }
  return {rows:rows.filter(r=>!rejected.has(r)),skipped:[...new Set(skipped)],date,conflict}
@@ -231,6 +267,7 @@ const equalResult=(a,b)=>unitKey(a.unit)===unitKey(b.unit)&&comparable(a.value)=
 export function needsOpticalRead(text,hasLargeImage=false){
  const parsed=parse(text)
  if(!parsed.rows.length||hasLargeImage||parsed.conflict)return true
+ if(analysisGroups(parsed.rows).missingAbsolute.length||parsed.rows.some(r=>['Hémogramme','Formule leucocytaire'].includes(match(r.name,r.unit)?.group)&&!isDifferentialPercent(r)&&(!r.ref||!isReadableReference(r.ref))))return true
  // Detect plausible result lines that the native parser couldn't recognize.
  return parsed.skipped.some(line=>{
    if(!/\d/.test(line))return false
@@ -239,7 +276,7 @@ export function needsOpticalRead(text,hasLargeImage=false){
      /\d[.,]?\d*\s*(?:[µμmngk]?g\s*\/\s*[dDmM]?L|[mµμ]?mol\s*\/\s*L|[Uu]I?\s*\/\s*L|%|G\s*\/\s*L|T\s*\/\s*L)\b/i.test(line)
  })
 }
-export function combinePageReadings(native,optical,{force=false}={}){
+export function combinePageReadings(native,optical,{force=false,verifiedPDF=false,visualFirst=false}={}){
  const a=parse(native),b=parse(optical),notes=[],issues=[]
  // Never merge two visible sampling dates or a page containing multiple dates.
  if(a.conflict||b.conflict||a.date&&b.date&&a.date!==b.date){
@@ -249,18 +286,31 @@ export function combinePageReadings(native,optical,{force=false}={}){
  }
  const date=a.date||b.date
  const withDate=(text,parsed)=>date&&!parsed.date?dateLine(date)+'\n'+text:text
- if(force)notes.push('Nouvelle lecture optique : le texte PDF reconnu est privilégié en cas de divergence.')
+ if(force)notes.push('Nouvelle lecture optique : vérifiez les éventuelles divergences.')
  if(!a.rows.length){
    if(b.rows.length)return {text:withDate(optical,b),notes:['Lecture optique automatique utilisée : vérifiez les valeurs reconnues.']}
    return {text:withDate(native.trim()?native:optical,native.trim()?a:b),notes:['Aucune analyse reconnue sur une page. Vérifiez les lignes non importées.']}
  }
  if(!b.rows.length)return {text:withDate(native,a),notes:force?['La nouvelle lecture optique n’a reconnu aucun résultat supplémentaire sur une page. Le texte du PDF a été conservé.']:[]}
- const extra=[]
+ const extra=[],repairs=new Map()
  for(const r of b.rows){
    const existing=a.rows.filter(x=>sameAnalysis(x,r))
    if(existing.length){
-     if(!existing.some(x=>equalResult(x,r))){notes.push('Lecture différente pour '+r.name+' ('+r.unit+') : le texte du PDF a été conservé. Vérifiez sur l’original.');for(const x of existing)issues.push({key:metricKey(x),message:'Valeur différente entre PDF et OCR'})}
-     else for(const x of existing){const aRef=reference(x),bRef=reference(r);if(unitKey(x.unit)===unitKey(r.unit)&&aRef.low!=null&&bRef.low!=null&&(aRef.low!==bRef.low||aRef.high!==bRef.high))issues.push({key:metricKey(x),message:'Intervalle de référence différent entre PDF et OCR'})}
+     if(!existing.some(x=>equalResult(x,r))){
+       notes.push('Lecture différente pour '+r.name+' ('+r.unit+') : vérifiez la valeur sur l’original.')
+       for(const x of existing)issues.push({key:metricKey(x),message:verifiedPDF?'Deux lectures différentes : '+(visualFirst?'rendu '+x.value+' '+x.unit+' · texte '+r.value+' '+r.unit:'texte '+x.value+' '+x.unit+' · rendu '+r.value+' '+r.unit)+'. Vérifiez l’original.':'Valeur différente entre PDF et OCR'})
+     }
+     else for(const x of existing){
+       const aRef=reference(x),bRef=reference(r),sameUnit=unitKey(x.unit)===unitKey(r.unit)
+       if(sameUnit&&aRef.low!=null&&bRef.low!=null&&(aRef.low!==bRef.low||aRef.high!==bRef.high))issues.push({key:metricKey(x),message:'Intervalle de référence différent entre les lectures'})
+       if(sameUnit&&equalResult(x,r)&&(!x.ref||!isReadableReference(x.ref))&&r.ref&&isReadableReference(r.ref)&&existing.length===1&&b.rows.filter(y=>sameAnalysis(y,r)).length===1&&!x.original.includes('\n')&&native.split('\n').filter(l=>l===x.original).length===1){
+         const siblings=a.rows.filter(y=>y.original===x.original)
+         // Keep both fields of a paired observation if replacing a line.
+         const current=repairs.get(x.original)||siblings
+         repairs.set(x.original,current.map(y=>metricKey(y)===metricKey(x)?{...y,ref:r.ref}:y))
+         issues.push({key:metricKey(x),message:'Référence retrouvée lors d’une seconde lecture : vérifiez l’original.'})
+       }
+     }
      continue
    }
    if(!match(r.name,r.unit)?.code||b.rows.filter(x=>sameAnalysis(x,r)).length>1||extra.some(x=>sameAnalysis(x,r))){
@@ -270,11 +320,33 @@ export function combinePageReadings(native,optical,{force=false}={}){
    extra.push(r)
  }
  if(extra.length)notes.push(extra.length+' analyse(s) supplémentaire(s) détectée(s) par OCR. Vérifiez ces résultats sur le document.')
- return {text:withDate(native,a)+(extra.length?'\n'+extra.map(r=>[r.name,r.value,r.unit,r.ref].join(' | ')).join('\n'):''),notes,issues}
+ const repaired=native.split('\n').map(l=>repairs.has(l)?repairs.get(l).map(r=>[r.name,r.value,r.unit,r.ref].join(' | ')).join('\n'):l).join('\n')
+ return {text:withDate(repaired,a)+(extra.length?'\n'+extra.map(r=>[r.name,r.value,r.unit,r.ref].join(' | ')).join('\n'):''),notes,issues}
 }
-// Two printed representations of a differential are distinct LOINC
-// observations, but only one visual row. Prefer the actual printed count
-// when both are available; a percentage without a count remains primary.
+// Every lab PDF is compared with its actual rendered page. A scan with a
+// hidden text layer, or an obviously less complete native reading, can use
+// the visual reading as the base. Never adjudicate numerical disagreements
+// by apparent clinical normality; flag them with both observed values.
+export function reconcilePdfPage(native,visual,{largeImage=false,force=false}={}){
+ const a=parse(native),b=parse(visual)
+ const coverage=p=>{
+   const counts=new Map()
+   for(const r of p.rows){
+     const key=match(r.name,r.unit)?.code
+     if(key&&!isDifferentialPercent(r))counts.set(key,(counts.get(key)||0)+1)
+   }
+   return new Set([...counts].filter(([,n])=>n===1).map(([k])=>k)).size
+ }
+ const na=coverage(a),nb=coverage(b)
+ const visualFirst=!a.conflict&&!b.conflict&&!(a.date&&b.date&&a.date!==b.date)&&nb>0&&(
+   largeImage&&nb>=na||nb>na&&needsOpticalRead(native))
+ const selected=visualFirst?visual:native,other=visualFirst?native:visual
+ const merged=combinePageReadings(selected,other,{force,verifiedPDF:true,visualFirst})
+ const ignored=new Set([...a.rows,...b.rows].filter(isDifferentialPercent).map(metricKey))
+ return {...merged,notes:[...(na||nb?['Double lecture locale : '+(visualFirst?'rendu visuel privilégié, texte PDF comparé.':'texte PDF et rendu visuel comparés.')]:[]),...merged.notes],issues:(merged.issues||[]).filter(issue=>!ignored.has(issue.key))}
+}
+// Relative differential results are used transiently to locate a missing
+// absolute count. They never become visible measured results or exports.
 const differentialPairs=new Map([
  ['751-8','770-8'],['711-2','713-8'],['704-7','706-2'],
  ['731-0','736-9'],['742-7','5905-5']
@@ -287,18 +359,27 @@ export function analysisGroups(rows){
   if(!byCode.has(code))byCode.set(code,[])
   byCode.get(code).push(i)
  })
- const complementary=new Set(),pairs=new Map()
+ const complementary=new Set(rows.flatMap((r,i)=>isDifferentialPercent(r)?[i]:[])),pairs=new Map(),missingAbsolute=[]
  for(const [absolute,relative] of differentialPairs){
   const a=byCode.get(absolute)||[],b=byCode.get(relative)||[]
-  if(a.length===1&&b.length===1){pairs.set(a[0],b[0]);complementary.add(b[0])}
+  for(const i of b)complementary.add(i)
+  if(a.length===1&&b.length===1)pairs.set(a[0],b[0])
+  if(!a.length&&b.length)missingAbsolute.push({index:b[0],name:catalog.find(c=>c.code===absolute).name})
  }
  const groups=rows.flatMap((r,i)=>complementary.has(i)?[]:[{index:i,relative:pairs.get(i),category:match(r.name,r.unit)?.group||(r.suggestion&&match(r.suggestion.field==='name'?r.suggestion.value:r.name,r.suggestion.field==='unit'?r.suggestion.value:r.unit)?.group)||'Autres analyses'}])
- return {groups,complementary}
+ return {groups,complementary,missingAbsolute}
 }
 const differentialPercentCodes=new Set(differentialPairs.values())
-export const isDifferentialPercent=r=>r.unit.trim()==='%'&&differentialPercentCodes.has(match(r.name,r.unit)?.code)
+export const isDifferentialPercent=r=>r.unit.trim()==='%'&&(differentialPercentCodes.has(match(r.name,r.unit)?.code)||match(r.name,r.unit)?.group==='Formule leucocytaire')
+export const exportRows=rows=>rows.filter(r=>!isDifferentialPercent(r))
+export function compactAnalysisRows(rows){
+ const {complementary,missingAbsolute}=analysisGroups(rows),missing=new Set(missingAbsolute.map(g=>g.index))
+ // Keep only an empty marker for a missing concentration, with the original
+ // page link when available. No relative result or reference is retained.
+ return rows.flatMap((r,i)=>!complementary.has(i)?[r]:missing.has(i)?[{...r,value:'',ref:'',internalMissing:true}]:[])
+}
 export function healthRows(state){
- return state.rows.filter(r=>match(r.name,r.unit)?.code&&!isDifferentialPercent(r))
+ return exportRows(state.rows).filter(r=>match(r.name,r.unit)?.code)
 }
 const ucum={'G/L':'10*9/L','T/L':'10*12/L','/mm³':'/mm3','mL/min/1,73m²':'mL/min/{1.73_m2}',ratio:'1',pH:'[pH]',mmHg:'mm[Hg]','mm/h':'mm/h'}
 function quantity(value,unit){
@@ -324,7 +405,7 @@ export function bundle(state,{health=false}={}){
  const resources=vax?(vax.shots||[vax]).map(shot=>{
    const known=matchVaccine(shot.name)
    return {resourceType:'Immunization',status:'completed',vaccineCode:{text:shot.name,...(known?.coding?{coding:[known.coding]}:{})},patient:subject,occurrenceDateTime:shot.date||date,primarySource:false,reportOrigin:{text:'Déclaration personnelle'},...(shot.lot&&{lotNumber:shot.lot}),...(shot.place&&{location:{display:shot.place}}),...(shot.provider&&{performer:[{actor:{display:shot.provider}}]}),...(shot.dose&&{protocolApplied:[{doseNumberString:shot.dose}]})}
- }):(health?healthRows(state):rows).map(observation)
+ }):(health?healthRows(state):exportRows(rows)).map(observation)
  return {resourceType:'Bundle',type:'collection',entry:[patient,...resources].map((resource,i)=>({fullUrl:'resource:'+i,resource}))}
 }
 const bytes=s=>new TextEncoder().encode(s)

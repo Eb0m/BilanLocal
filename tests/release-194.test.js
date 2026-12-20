@@ -45,7 +45,7 @@ Index anticorps anti-VIH 1/2 + AgP24 1.21 (<1.00)`)
  const codes=healthRows(p).map(r=>match(r.name,r.unit).code)
  assert.deepEqual(codes,['5195-3','16933-4','16935-9','16128-1','13950-1','56888-1'])
  assert.equal(p.rows.find(r=>r.unit==='UI/L').value,'<3.0')
- assert.ok(p.skipped.some(x=>x.startsWith('Index de l')))
+ assert.ok(p.rows.find(r=>match(r.name,r.unit)?.code==='5195-3').labDetails.some(d=>d.kind==='index'&&d.value==='0.44'))
  assert.ok(!p.rows.some(r=>r.name.startsWith('Index')))
  assert.equal(match('Sérologie VIH 1 et 2','—').code,'') // no inference of p24
  assert.equal(match('Anticorps anti-VHA','—').code,'') // no inference of IgM

@@ -161,3 +161,8 @@ La relecture est disponible pour les photos comme pour les PDF. Le bouton de rep
 
 - Une seule barre estimée de 10 à 100 % couvre tous les fichiers, chaque page et les éventuelles relectures OCR. Elle avance uniquement au fil du travail réel, sans remise à zéro ni minuterie simulant l’avancement. La courte indication de l’étape en cours reste visible ; 100 % signifie que la lecture est terminée, pas que les résultats sont médicalement validés.
 - Aucune modification du moteur de lecture, des règles d’extraction, des contrôles ou de l’export Santé.
+
+## Version 1.9.7 — vérification sans blocage et vaccins
+- Fermeture d’une ligne ou changement de ligne sans confirmation automatique de la lecture ; les modifications valides sont enregistrées, les alertes restent jusqu’à une vérification explicite. Annuler abandonne la modification.
+- Mention verte « Vérifié manuellement » uniquement après une confirmation individuelle applicable aux données exactes, et jamais sur une ligne encore incertaine.
+- Vaccins : identité en haut, tableau compact trié par date ou priorité, édition dépliable, document original et détails d’import repliés, validation guidée de la date réelle. Aucun changement de moteur OCR, de catalogue ou de format d’export.

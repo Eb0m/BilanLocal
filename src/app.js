@@ -1,6 +1,7 @@
 import {catalog} from './catalog.js'
 import {norm,match,parse,isValid,validObservation,reference,bundle,card,healthLink,hasHealthIdentity,analysisGroups,healthRows,isDifferentialPercent,compactAnalysisRows,exportRows} from './core.js'
 import {readFiles,previewPage} from './read.js'
+import {createImportProgress} from './import-progress.js'
 import {attachSources,analysisFlags,acknowledgeAnalysis,canAcknowledgeAnalysis,vaccineFlags,analysisKey,mergeReread,mergeRepair} from './review.js'
 import {vaccines,matchVaccine,vnorm,blankShot,vaccineDate,parseVaccinations} from './vaccines.js'
 const $=s=>document.querySelector(s),panel=$('#panel'),dialog=$('#modal')
@@ -448,9 +449,18 @@ async function process(files,{retry=false}={}){
  if(!files.length||busy)return
  if(demo)return alertUser('Effacez l’exemple fictif avant d’importer votre document.')
  const batch=[...files],allowReplay=!state.rows.length&&!state.vax
- busy=true;clearPreviews(panel);panel.innerHTML='<div class="drop"><h2 id="progress">Lecture automatique…</h2><progress></progress><p>Le document est lu directement sur cet appareil. Gardez cet onglet ouvert.</p></div>'
+ busy=true;clearPreviews(panel);panel.innerHTML='<div class="drop import-loading"><h2>Lecture automatique…</h2><div class="import-meter"><progress id="progress" max="100" value="10" aria-label="Progression globale estimée"></progress><strong id="progress-percent" aria-hidden="true">10 %</strong></div><p id="progress-status" role="status">Préparation de la lecture…</p><p class="small">Le document est lu directement sur cet appareil. Gardez cet onglet ouvert.</p></div>'
+ const meter=$('#progress'),percent=$('#progress-percent'),status=$('#progress-status')
+ const progress=createImportProgress(batch.length,update=>{
+   meter.value=update.percent;percent.textContent=update.percent+' %'
+   const label=[update.context,update.phase].filter(Boolean).join(' · ')
+   if(status.textContent!==label)status.textContent=label
+ })
  try{
-   const result=await readFiles(batch,s=>$('#progress').textContent=s,retry,!!state.vax)
+   const result=await readFiles(batch,progress,retry,!!state.vax)
+   progress.complete()
+   // Let the completed reading be visible before displaying the results.
+   await new Promise(resolve=>setTimeout(resolve,150))
    if(state.vax){readingNotes.push(...result.notes);raw=result.text;ingestVaccines(result.pages);return}
    if(retry){
      const parsed=parse(result.text)
@@ -829,8 +839,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.9.5 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.9.5 · Indices et interprétations du laboratoire, alertes liées à la lecture retenue. Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.9.6 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.9.6 · Progression globale de l’import, sans retour à zéro. Version 1.9.5 · Indices et interprétations du laboratoire, alertes liées à la lecture retenue. Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)

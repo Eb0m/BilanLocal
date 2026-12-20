@@ -61,21 +61,28 @@ const incompleteCBC=text=>{
  return (named.length>=4&&/\b(?:i[ .]*d[ .]*r|l[ .]*d[ .]*r|rdw)(?:[ .-]|$)/i.test(text)&&!named.some(r=>match(r.name,r.unit)?.code==='788-0'))||analysisGroups(p.rows).missingAbsolute.length>0||named.some(r=>!isDifferentialPercent(r)&&(!r.ref||!isReadableReference(r.ref)))||named.length>=2&&/h[ée]mogramme|formule leucocytaire|num[ée]ration plaquettaire/i.test(text)&&(named.length<8||needsOpticalRead(text))
 }
 
-export async function readFiles(files,notify,force,vaccine=false){
+export async function readFiles(files,progress,force,vaccine=false){
  const needs=vaccine?needsVaccineOptical:needsOpticalRead
  const combine=vaccine?combineVaccineReadings:combinePageReadings
  let worker,workerPath,doc
  const results=[],notes=[],pages=[]
  let hasPdf=false
+ const notify=label=>progress.message(label)
+ async function recognize(...args){
+   progress.beginOcr()
+   const result=await worker.recognize(...args)
+   progress.endOcr()
+   return result
+ }
  async function scan(canvas,image=null){
-   notify('IA locale · Reconnaissance du document…')
+   notify('Reconnaissance du document…')
    if(!worker){
-     notify('IA locale · Chargement du modèle embarqué…')
+     notify('Chargement du moteur de lecture…')
      workerPath=jsURL('ocr')
-     worker=await createWorker([{code:'fra',data:bytes(data.fra)}],1,{workerPath,workerBlobURL:false,cacheMethod:'none',errorHandler:()=>{},logger:m=>{if(m.status==='recognizing text')notify('Reconnaissance du texte · '+Math.round(m.progress*100)+' %')}})
+     worker=await createWorker([{code:'fra',data:bytes(data.fra)}],1,{workerPath,workerBlobURL:false,cacheMethod:'none',errorHandler:()=>{},logger:m=>{if(m.status==='recognizing text')progress.ocr(m.progress)}})
      await worker.setParameters({tessedit_pageseg_mode:'6'})
    }
-   let result=await worker.recognize(canvas,{}, {text:true,tsv:!vaccine})
+   let result=await recognize(canvas,{}, {text:true,tsv:!vaccine})
    let text=result.data.text
    const notes=[],issues=[],agreements=[]
    let rereadGrid=false,localized=[]
@@ -86,7 +93,7 @@ export async function readFiles(files,notify,force,vaccine=false){
        if(grid){
          try{
            notify('Deuxième lecture locale des tableaux…')
-           const second=await worker.recognize(grid,{}, {text:true,tsv:true})
+           const second=await recognize(grid,{}, {text:true,tsv:true})
            const proposed=parse(second.data.text)
            if(!proposed.conflict&&proposed.rows.filter(r=>match(r.name,r.unit)?.code).length>first.rows.filter(r=>match(r.name,r.unit)?.code).length){
              // The primary reading is never replaced when it already holds
@@ -180,7 +187,7 @@ export async function readFiles(files,notify,force,vaccine=false){
                    }
                    ctx.putImageData(data,0,0)
                  }
-                 const reread=(await worker.recognize(crop)).data.text.replace(/\s/g,'')
+                 const reread=(await recognize(crop)).data.text.replace(/\s/g,'')
                  if(reread.toLowerCase()!==(row.value+row.suggestion.value).toLowerCase())continue
                  const at=lines[idx].indexOf(row.value+' '+row.unit)
                  if(at<0)continue
@@ -212,7 +219,7 @@ export async function readFiles(files,notify,force,vaccine=false){
              crop.width=Math.ceil((right-x)*scale);crop.height=Math.ceil((bottom-y)*scale)
              try{
                crop.getContext('2d').drawImage(canvas,x,y,right-x,bottom-y,0,0,crop.width,crop.height)
-               const v=(await worker.recognize(crop)).data.text.replace(/\s/g,'')
+               const v=(await recognize(crop)).data.text.replace(/\s/g,'')
                if(/^\d+(?:[.,]\d+)?$/.test(v)&&Number(v.replace(',','.'))!==Number(row.value.replace(',','.'))){
                  const i=lines.indexOf(row.original)
                  // A row that disagrees is withheld; original text remains
@@ -252,7 +259,7 @@ export async function readFiles(files,notify,force,vaccine=false){
          larger.width=Math.round(image.width*s);larger.height=Math.round(image.height*s)
          try{
            const ctx=larger.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,larger.width,larger.height);ctx.imageSmoothingQuality='high';ctx.drawImage(image,0,0,larger.width,larger.height)
-           const alt=await worker.recognize(larger,{}, {text:true,tsv:true})
+           const alt=await recognize(larger,{}, {text:true,tsv:true})
            augment(alt.data.text);augment(visualText(alt.data.tsv),false)
          }finally{larger.width=larger.height=1}
        }
@@ -261,7 +268,7 @@ export async function readFiles(files,notify,force,vaccine=false){
          notify('IA locale · Deuxième lecture des colonnes…')
          try{
            await worker.setParameters({tessedit_pageseg_mode:mode,tessedit_char_whitelist:''})
-           const alternate=await worker.recognize(canvas,{}, {text:true,tsv:true})
+           const alternate=await recognize(canvas,{}, {text:true,tsv:true})
            augment(alternate.data.text)
            if(incompleteCBC(text))augment(visualText(alternate.data.tsv),false)
          }finally{await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''})}
@@ -279,7 +286,7 @@ export async function readFiles(files,notify,force,vaccine=false){
                crop.width=Math.ceil((right-x)*scale)+pad*2;crop.height=Math.ceil((bottom-y)*scale)+pad*2
                const ctx=crop.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,crop.width,crop.height);ctx.imageSmoothingQuality='high'
                ctx.drawImage(canvas,x,y,right-x,bottom-y,pad,pad,crop.width-pad*2,crop.height-pad*2)
-               const reread=await worker.recognize(crop)
+               const reread=await recognize(crop)
                const candidate=parse(reread.data.text).rows
                if(candidate.some(r=>match(r.name,r.unit)?.code===expected&&(relative||r.ref&&isReadableReference(r.ref)))&&candidate.every(r=>match(r.name,r.unit)?.code===expected||relative&&isDifferentialPercent(r))){
                  augment(reread.data.text)
@@ -307,7 +314,7 @@ export async function readFiles(files,notify,force,vaccine=false){
  try{
    for(const [fileIndex,file] of files.entries()){
      if(file.size>35*1024*1024)throw Error('Fichier trop volumineux. Utilisez des fichiers de moins de 35 Mo.')
-     notify('Lecture locale du document…')
+     progress.startFile(fileIndex)
      if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
        hasPdf=true
        if(!pdfModule){
@@ -316,9 +323,9 @@ export async function readFiles(files,notify,force,vaccine=false){
        }
        doc=await pdfModule.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useSystemFonts:true,useWasm:false,enableXfa:false}).promise
        for(let n=1;n<=doc.numPages;n++){
-         notify('Page '+n+' sur '+doc.numPages)
+         progress.startPage(n,doc.numPages)
          const page=await doc.getPage(n)
-         notify('Page '+n+' sur '+doc.numPages+' · lecture du texte PDF…')
+         notify('Lecture du texte PDF…');progress.preparing()
          let text='',confidence=null,method='pdf',pageNotes=[],issues=[],agreements=[]
          try{text=lines((await page.getTextContent()).items)}catch{pageNotes.push('Le texte de cette page est illisible. Lecture optique utilisée.')}
          let largeImage=false
@@ -337,17 +344,17 @@ export async function readFiles(files,notify,force,vaccine=false){
            const canvas=document.createElement('canvas')
            canvas.width=viewport.width;canvas.height=viewport.height
            try{
-             notify('Page '+n+' sur '+doc.numPages+' · vérification visuelle locale…')
+             notify('Vérification visuelle du document…')
              await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise
              let recognized=await scan(canvas)
              if(!vaccine&&!parse(text).rows.some(r=>match(r.name,r.unit)?.code==='788-0')&&!parse(recognized.text).rows.some(r=>match(r.name,r.unit)?.code==='788-0')&&
                /(?:h[ée]mogramme|h[ée]matocrite|h[ée]moglobine)/i.test(text+'\n'+recognized.text)){
                // A different segmentation can recover an abbreviated row missed in both reads.
                // Only add a complete printed result, never use a number after a bare %.
-               notify('Page '+n+' sur '+doc.numPages+' · vérification des indices sanguins…')
+               notify('Vérifications complémentaires…')
                try{
                  await worker.setParameters({tessedit_pageseg_mode:'11',tessedit_char_whitelist:''})
-                 const alternate=await worker.recognize(canvas,{}, {text:true,tsv:true})
+                 const alternate=await recognize(canvas,{}, {text:true,tsv:true})
                  for(const alt of [visualText(alternate.data.tsv),alternate.data.text]){
                    if(!parse(alt).rows.some(r=>match(r.name,r.unit)?.code==='788-0'))continue
                    const m=combinePageReadings(recognized.text,alt,{force:true})
@@ -369,13 +376,14 @@ export async function readFiles(files,notify,force,vaccine=false){
          notes.push(...pageNotes.map(note=>'Document '+(fileIndex+1)+' · page '+n+' · '+note))
          pages.push({file,page:n,total:doc.numPages,text,method,confidence,notes:pageNotes,issues,agreements})
          results.push(text)
-         page.cleanup()
+         page.cleanup();progress.endPage()
        }
        await doc.destroy();doc=null
      }else{
+       progress.startPage(1,1)
        const img=new Image(),url=URL.createObjectURL(file)
        try{
-         img.src=url;await img.decode()
+         img.src=url;await img.decode();progress.preparing()
          // Phone screenshots often place an entire small document between
          // black bands. Crop only confirmed uniform letterbox margins before
          // resizing for OCR; keep the original file for review. Vaccines
@@ -416,11 +424,13 @@ export async function readFiles(files,notify,force,vaccine=false){
           if(!vaccine&&/ant[ée]riorit[ée]|r[ée]sultats? ant[ée]rieurs?|historique des r[ée]sultats/i.test(recognized.text))pageNotes.push('Des résultats antérieurs sont mentionnés : vérifiez la colonne du prélèvement actuel.')
           notes.push(...pageNotes.map(note=>'Document '+(fileIndex+1)+' · '+note))
           pages.push({file,page:1,total:1,text:recognized.text,method:'ocr',confidence:recognized.confidence,notes:pageNotes,issues:recognized.issues||[],agreements:recognized.agreements||[]})
-          results.push(recognized.text)
+          results.push(recognized.text);progress.endPage()
          }finally{c.width=c.height=1}
        }finally{URL.revokeObjectURL(url)}
      }
+     progress.endFile()
    }
+   progress.finalizing()
    return {text:results.join('\f'),notes:[...new Set(notes)],hasPdf,pages}
  }finally{
    await doc?.destroy()

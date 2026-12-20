@@ -169,3 +169,7 @@ La relecture est disponible pour les photos comme pour les PDF. Le bouton de rep
 - Le thème suit automatiquement l’apparence du système. Le bouton Apparence dans l’en-tête permet de choisir Automatique, Clair ou Sombre. Seule cette préférence visuelle est mémorisée séparément ; aucune donnée de santé n’est nécessaire. Les documents originaux ne sont ni inversés ni recolorés.
 - Le dépôt ne doit contenir que le code, les ressources graphiques de l’application et des exemples synthétiques créés spécifiquement pour les tests. Ne jamais copier de données, identités, captures, PDF, exports, numéros de dossier ou résultats provenant d’un vrai bilan, même sans nom. Les documents privés restent hors du dépôt. Le modèle OCR fourni par Tesseract est pré-entraîné : BilanLocal n’entraîne pas de modèle sur les documents importés. Les répertoires et formats de fichiers sensibles courants sont ignorés par Git ; ce filet ne dispense pas de relire chaque changement avant publication.
 - Aucun changement des règles d’extraction, des contrôles médicaux ou de la signature.
+
+## Version 2.0.2 — import simplifié
+
+- Un seul bouton « Choisir un fichier » dans Analyses et Vaccins. Le sélecteur natif peut proposer l’appareil photo sur iPhone. Les formats, la sélection multiple et le glisser-déposer restent inchangés.

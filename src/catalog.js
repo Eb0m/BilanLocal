@@ -11,7 +11,7 @@ IDR|788-0|%|rdw,indice de distribution des globules rouges,i d r,idr cv,rdw cv
 Leucocytes|6690-2|G/L /mm³|globules blancs,wbc
 Plaquettes|777-3|G/L /mm³|thrombocytes,plt,platelets,platelet count
 Volume plaquettaire moyen|32623-1|fL|vpm,mpv,v p m
-Plaquettocrite||%
+Plaquettocrite|51637-7|%|plateletcrit
 Réticulocytes|14196-0|G/L
 Réticulocytes en %|17849-1|%|reticulocytes
 Érythroblastes||G/L
@@ -26,8 +26,8 @@ Lymphocytes|731-0|G/L /mm³|lymphs,lymphs absolute
 Lymphocytes en %|736-9|%|lymphocytes,lymphs
 Monocytes|742-7|G/L /mm³|monocytes absolute
 Monocytes en %|5905-5|%|monocytes
-Granulocytes immatures||G/L
-Granulocytes immatures en %||%|granulocytes immatures
+Granulocytes immatures|53115-2|G/L /mm³|granulocytes immatures absolus
+Granulocytes immatures en %|71695-1|%|granulocytes immatures
 Lymphocytes CD4||/mm³
 Lymphocytes CD8||/mm³
 Rapport CD4/CD8||ratio
@@ -39,7 +39,8 @@ Glycémie (molaire)|14749-6|mmol/L|glycemie,glucose
 HbA1c|4548-4|%|hemoglobine glyquee,hemoglobine glyquee hba1c,hemoglobin a1c
 HbA1c IFCC|59261-8|mmol/mol|hba1c
 Insuline|20448-7|µUI/mL mUI/L|insulinemie
-Peptide C||ng/mL nmol/L
+Peptide C|1986-9|ng/mL|c peptide
+Peptide C (molaire)|14633-2|nmol/L|peptide c,c peptide
 Fructosamine||µmol/L
 HOMA-IR||ratio
 Glycémie à 30 min||g/L mmol/L
@@ -58,7 +59,7 @@ Cholestérol LDL|2089-1|g/L mg/dL mg/L|ldl,ldl cholesterol,ldl c
 Cholestérol LDL (molaire)|22748-8|mmol/L|ldl,ldl cholesterol,cholesterol ldl,ldl c
 Cholestérol LDL calculé|13457-7|g/L mg/dL|ldl calcule,ldl cholesterol calculated
 Cholestérol non-HDL|43396-1|g/L mg/dL|non hdl,non hdl cholesterol
-Cholestérol VLDL||g/L mg/dL
+Cholestérol VLDL|2091-7|g/L mg/dL|vldl cholesterol
 Triglycérides|2571-8|g/L mg/dL mg/L
 Triglycérides (molaires)|14927-8|mmol/L|triglycerides
 Rapport cholestérol total/HDL|9830-1|ratio
@@ -66,14 +67,14 @@ Rapport LDL/HDL||ratio
 Apolipoprotéine A1|1869-7|g/L mg/dL|apo a1
 Apolipoprotéine B|1884-6|g/L mg/dL|apo b
 Lipoprotéine (a)|10835-7|g/L mg/dL mg/L|lp a
-Lipoprotéine (a) molaire||nmol/L|lp a
+Lipoprotéine (a) molaire|43583-4|nmol/L|lp a
 Oméga 3||%
 Oméga 6||%
 #Fonction rénale
 Créatinine|2160-0|mg/L mg/dL|creatininemie,creatinine serum
 Créatinine (molaire)|14682-9|µmol/L|creatinine,creatininemie,creatinine serum
 DFG CKD-EPI|62238-1|mL/min/1,73m²|dfg estime par ckd epi,ckd epi,estimation du dfg selon la formule ckd epi
-DFG MDRD||mL/min/1,73m²
+DFG MDRD|77147-7|mL/min/1,73m²|dfg selon mdrd,dfg estime par mdrd
 Clairance de la créatinine||mL/min
 Urée|3091-6|g/L mg/dL mg/L|uree sanguine
 Urée (molaire)|22664-7|mmol/L|uree,uree sanguine
@@ -88,9 +89,9 @@ Phosphatases alcalines|6768-6|U/L UI/L|pal
 Bilirubine totale|1975-2|mg/L mg/dL
 Bilirubine totale (molaire)|14631-6|µmol/L|bilirubine totale
 Bilirubine conjuguée|1968-7|mg/L mg/dL|bilirubine directe
-Bilirubine conjuguée (molaire)||µmol/L|bilirubine directe,bilirubine conjuguee
+Bilirubine conjuguée (molaire)|14629-0|µmol/L|bilirubine directe,bilirubine conjuguee
 Bilirubine libre|1971-1|mg/L mg/dL|bilirubine indirecte
-Bilirubine libre (molaire)||µmol/L|bilirubine libre,bilirubine indirecte
+Bilirubine libre (molaire)|14630-8|µmol/L|bilirubine libre,bilirubine indirecte
 Lipase|3040-3|U/L UI/L|lipasemie
 Amylase|1798-8|U/L UI/L
 LDH|2532-0|U/L UI/L|lactate deshydrogenase
@@ -153,11 +154,11 @@ T4 libre|3024-7|ng/dL ng/L pg/mL|ft4,t4l,free thyroxine ft4
 T4 libre (molaire)|14920-3|pmol/L|t4 libre,ft4,t4l,free thyroxine ft4
 T3 totale||nmol/L ng/mL
 T4 totale||nmol/L µg/dL
-Anti-TPO||UI/mL
-Anti-thyroglobuline||UI/mL
-Thyroglobuline||ng/mL
+Anti-TPO|8099-4|UI/mL|anticorps anti tpo,anticorps antithyroperoxydase
+Anti-thyroglobuline|8098-6|UI/mL|anticorps anti thyroglobuline,anti tg
+Thyroglobuline|3013-0|ng/mL
 Anticorps anti-récepteur de la TSH||UI/L
-Calcitonine||pg/mL
+Calcitonine|1992-7|pg/mL
 #Hormones
 Testostérone totale|2986-8|ng/mL ng/dL|testosterone
 Testostérone totale (molaire)|14913-8|nmol/L|testosterone
@@ -169,7 +170,8 @@ Progestérone|2839-9|ng/mL
 Prolactine|2842-3|ng/mL µg/L
 FSH|15067-2|UI/L mUI/mL
 LH|10501-5|UI/L mUI/mL
-Cortisol||nmol/L µg/dL
+Cortisol|2143-6|µg/dL|cortisolemie
+Cortisol (molaire)|14675-3|nmol/L|cortisol,cortisolemie
 ACTH||pg/mL
 DHEA-S||µmol/L µg/dL
 AMH||ng/mL pmol/L
@@ -202,21 +204,21 @@ Interleukine 6||pg/mL
 #Cœur et muscle
 Créatine kinase|2157-6|U/L UI/L|cpk,ck
 CK-MB||ng/mL
-Troponine T ultrasensible||ng/L
-Troponine I ultrasensible||ng/L
+Troponine T ultrasensible|67151-1|ng/L|troponine t hs
+Troponine I ultrasensible|89579-7|ng/L|troponine i hs
 NT-proBNP|33762-6|pg/mL ng/L
 BNP|30934-4|pg/mL ng/L
 Myoglobine||µg/L ng/mL
-Homocystéine||µmol/L
+Homocystéine|13965-9|µmol/L
 #Marqueurs tumoraux
 PSA total|2857-1|ng/mL µg/L|psa
 PSA libre|10886-0|ng/mL µg/L
 Rapport PSA libre/total||%
 ACE|2039-6|ng/mL µg/L
 AFP|1834-1|ng/mL µg/L|alpha foetoproteine
-CA 125||U/mL
-CA 15-3||U/mL
-CA 19-9||U/mL
+CA 125|10334-1|U/mL
+CA 15-3|6875-9|U/mL
+CA 19-9|24108-3|U/mL
 HE4||pmol/L
 Cyfra 21-1||ng/mL
 #Protéines et immunologie

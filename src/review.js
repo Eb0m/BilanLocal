@@ -1,8 +1,8 @@
 import {match,norm,isValid,validObservation,isReadableReference,metricKey,isDifferentialPercent,readingCandidate,analysisGroups} from './core.js'
-import {matchVaccine,vnorm,vaccineDate} from './vaccines.js'
+import {matchVaccine,vnorm,vaccineDate,vaccineReadingKey} from './vaccines.js'
 // A source is linked only when the exact extracted line(s) occur on a page.
 // Multiple occurrences remain explicitly ambiguous, never assigned by guess.
-const clean=s=>String(s??'').replace(/\u00a0/g,' ').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).join('\n')
+const clean=s=>String(s??'').replace(/\u00a0/g,' ').split(/\r?\n|\f/).map(x=>x.trim()).filter(Boolean).join('\n')
 export function attachSources(entries,pages,offset=0){
  return entries.map(row=>{
   const original=clean(row.original)
@@ -42,6 +42,8 @@ export function sourceFlags(row,pages){
    if(issue.kind==='recovered'&&p.agreements?.includes(issue.candidate))continue
    result.push(issue.message)
   }
+ if(!row.unit)for(const p of refs.map(i=>pages[i]).filter(Boolean))
+  for(const issue of p.issues||[])if(issue.vaccineKey===vaccineReadingKey(row))result.push(issue.message)
  // Reverse-order reports from the two OCR passes represent the same
  // disagreement; show it once, without suppressing a genuinely different pair.
  const keys=new Set()

@@ -6,8 +6,8 @@ const unitKey=u=>u.trim().replace(/μ|u(?=[gmLlUI])/g,'µ').replace(/³/g,'3').r
 const normalizedCatalog=catalog.map(c=>({item:c,aliases:c.aliases.map(norm),units:c.units.map(unitKey)}))
 export function match(name,unit){
  const key=norm(name),u=unitKey(unit)
- const exact=normalizedCatalog.find(c=>c.aliases.includes(key)&&c.units.includes(u))
- if(exact)return exact.item
+ const exact=normalizedCatalog.filter(c=>c.aliases.includes(key)&&c.units.includes(u))
+ if(exact.length)return exact.length===1?exact[0].item:undefined
  const compact=key.replace(/ /g,'')
  const joined=normalizedCatalog.filter(c=>c.aliases.some(a=>a.replace(/ /g,'')===compact)&&c.units.includes(u))
  return joined.length===1?joined[0].item:undefined

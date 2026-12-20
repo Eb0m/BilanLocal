@@ -1,7 +1,7 @@
 import {createWorker} from 'tesseract.js'
 import {gunzipSync} from 'fflate'
-import {needsOpticalRead,combinePageReadings,reconcilePdfPage,parse,metricKey,match,reference,analysisGroups,isDifferentialPercent,isReadableReference,readingCandidate} from './core.js'
-import {needsVaccineOptical,combineVaccineReadings} from './vaccines.js'
+import {combinePageReadings,reconcilePdfPage,parse,metricKey,match,reference,analysisGroups,isDifferentialPercent,isReadableReference,readingCandidate} from './core.js'
+import {combineVaccineReadings} from './vaccines.js'
 import {pdfTextLines as lines} from './pdf-layout.js'
 import {letterboxBounds} from './image-layout.js'
 const data=/*BINARY*/{}
@@ -62,7 +62,6 @@ const incompleteCBC=text=>{
 }
 
 export async function readFiles(files,progress,force,vaccine=false){
- const needs=vaccine?needsVaccineOptical:needsOpticalRead
  const combine=vaccine?combineVaccineReadings:combinePageReadings
  let worker,workerPath,doc
  const results=[],notes=[],pages=[]
@@ -329,7 +328,7 @@ export async function readFiles(files,progress,force,vaccine=false){
          let text='',confidence=null,method='pdf',pageNotes=[],issues=[],agreements=[]
          try{text=lines((await page.getTextContent()).items)}catch{pageNotes.push('Le texte de cette page est illisible. Lecture optique utilisée.')}
          let largeImage=false
-         if(!vaccine||!force&&!needs(text)){
+         if(!vaccine){
            try{
              const ops=await page.getOperatorList(),O=pdfModule.OPS
              largeImage=ops.fnArray.some((op,i)=>{
@@ -339,8 +338,8 @@ export async function readFiles(files,progress,force,vaccine=false){
              })
            }catch{/* optional image detection; native reading remains usable */}
          }
-         if(!vaccine||force||needs(text,largeImage)){
-           const v=page.getViewport({scale:1}),viewport=page.getViewport({scale:Math.min(4,(vaccine?2400:2800)/Math.max(v.width,v.height))})
+         {
+           const v=page.getViewport({scale:1}),viewport=page.getViewport({scale:Math.min(4,2800/Math.max(v.width,v.height))})
            const canvas=document.createElement('canvas')
            canvas.width=viewport.width;canvas.height=viewport.height
            try{
@@ -386,10 +385,9 @@ export async function readFiles(files,progress,force,vaccine=false){
          img.src=url;await img.decode();progress.preparing()
          // Phone screenshots often place an entire small document between
          // black bands. Crop only confirmed uniform letterbox margins before
-         // resizing for OCR; keep the original file for review. Vaccines
-         // retain their existing image pipeline.
+         // resizing for OCR; keep the original file for review.
          let top=0,height=img.height
-         if(!vaccine){
+         {
            const thumb=document.createElement('canvas')
            try{
              const scale=Math.min(1,320/img.width,800/img.height)

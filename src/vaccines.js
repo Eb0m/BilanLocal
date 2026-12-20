@@ -3,7 +3,7 @@
 export const vnorm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim()
 const cvx='http://hl7.org/fhir/sid/cvx',atc='http://www.whocc.no/atc'
 export const vaccines=[
- ['Abrysvo','VRS','314'],['Arexvy','VRS','314'],['mRESVIA','VRS','314'],
+ ['Abrysvo','VRS','305'],['Arexvy','VRS','303'],['mRESVIA','VRS','326'],
  ['Act-Hib','Haemophilus influenzae b','17'],['Avaxim','Hépatite A','85'],['Havrix','Hépatite A','85'],['Vaqta','Hépatite A','85'],
  ['Bexsero','Méningocoque B','164'],['Trumenba','Méningocoque B','162'],['Menquadfi','Méningocoques A, C, W, Y','203'],['Nimenrix','Méningocoques A, C, W, Y','203'],['Menveo','Méningocoques A, C, W, Y','136'],
  ['Boostrixtetra','Diphtérie, tétanos, coqueluche, poliomyélite','J07CA02'],['Repevax','Diphtérie, tétanos, coqueluche, poliomyélite','J07CA02'],
@@ -13,7 +13,7 @@ export const vaccines=[
  ['Engerix B','Hépatite B','45'],['HBVaxPro','Hépatite B','45'],['Gardasil 9','Papillomavirus (HPV)','165'],
  ['Hexyon','Diphtérie, tétanos, coqueluche, poliomyélite, Hib, hépatite B','146'],['Infanrix Hexa','Diphtérie, tétanos, coqueluche, poliomyélite, Hib, hépatite B','146'],['Vaxelis','Diphtérie, tétanos, coqueluche, poliomyélite, Hib, hépatite B','146'],
  ['Infanrix Quinta','Diphtérie, tétanos, coqueluche, poliomyélite, Hib','170'],['Pentavac','Diphtérie, tétanos, coqueluche, poliomyélite, Hib','170'],['Infanrix Tetra','Diphtérie, tétanos, coqueluche, poliomyélite','130'],['Tetravac-acellulaire','Diphtérie, tétanos, coqueluche, poliomyélite','130'],
- ['Imovax Polio','Poliomyélite','10'],['Imvanex','Mpox',''],['M-M-RVaxPro','Rougeole, oreillons, rubéole','03'],['Priorix','Rougeole, oreillons, rubéole','03'],
+ ['Imovax Polio','Poliomyélite','10'],['Imvanex','Mpox','206'],['Jynneos','Mpox','206'],['Imvamune','Mpox','206'],['M-M-RVaxPro','Rougeole, oreillons, rubéole','03'],['Priorix','Rougeole, oreillons, rubéole','03'],
  ['Rotarix','Rotavirus','119'],['RotaTeq','Rotavirus','116'],['Shingrix','Zona','187'],['Spirolept','Leptospirose',''],['Stamaril','Fièvre jaune','37'],['Ticovac','Encéphalite à tiques','222'],['Encepur','Encéphalite à tiques','222'],
  ['Twinrix','Hépatites A et B','104'],['Tyavax','Hépatite A et typhoïde',''],['Typhim Vi','Typhoïde','101'],['Vivotif','Typhoïde','25'],['Qdenga','Dengue',''],['Rabipur','Rage','90'],['Vaccin rabique Pasteur','Rage','90'],
  ['Varilrix','Varicelle','21'],['Varivax','Varicelle','21'],['Dukoral','Choléra','172'],['Vaxchora','Choléra','174'],['Ixchiq','Chikungunya','317'],['Ixiaro','Encéphalite japonaise','134'],['Vimkunya','Chikungunya','329']
@@ -90,11 +90,39 @@ export function parseVaccinations(text){
  return {shots,skipped}
 }
 export const needsVaccineOptical=(text,large=false)=>{const a=parseVaccinations(text);return large||!a.shots.length||a.shots.some(s=>!s.date)}
+// Compare the transcribed fields, not just the number of injections. A second
+// reading is evidence, never automatic confirmation of administration.
+export const vaccineReadingKey=s=>JSON.stringify([vnorm(s.name),s.date||'',vnorm(s.lot),vnorm(s.dose),vnorm(s.provider),vnorm(s.place)])
 export function combineVaccineReadings(native,optical){
  const a=parseVaccinations(native),b=parseVaccinations(optical)
- if(!a.shots.length&&b.shots.length)return {text:optical,notes:['Lecture optique utilisée. Vérifiez le nom, le lot et la date réelle de chaque injection.']}
- if(!a.shots.length&&!b.shots.length)return {text:native||optical,notes:['Aucun vaccin reconnu automatiquement sur cette page.']}
- const notes=[]
- if(b.shots.length&&JSON.stringify(a.shots.map(({name,date,lot})=>({name,date,lot})))!==JSON.stringify(b.shots.map(({name,date,lot})=>({name,date,lot}))))notes.push('Lecture optique différente : texte PDF conservé. Autre lecture à vérifier : '+optical.slice(0,1500))
- return {text:native,notes}
+ if(!a.shots.length&&!b.shots.length)return {text:native||optical,notes:['Aucun vaccin reconnu automatiquement sur cette page.'],issues:[]}
+ const issues=[],notes=[],extra=[]
+ const flag=(shot,message)=>issues.push({vaccineKey:vaccineReadingKey(shot),message})
+ if(!a.shots.length&&b.shots.length){
+  for(const s of b.shots)flag(s,'Vaccination retrouvée par lecture optique : vérifiez le document et la date réelle.')
+  return {text:optical,notes:['Lecture optique utilisée. Vérifiez le nom, le lot et la date réelle de chaque injection.'],issues}
+ }
+ const aKeys=new Set(a.shots.map(vaccineReadingKey)),bKeys=new Set(b.shots.map(vaccineReadingKey))
+ for(const s of a.shots){
+  if(bKeys.has(vaccineReadingKey(s)))continue
+  const candidates=b.shots.filter(t=>vnorm(t.name)===vnorm(s.name)||s.lot&&t.lot&&vnorm(s.lot)===vnorm(t.lot))
+  if(candidates.length)flag(s,'Lectures PDF et OCR différentes pour cette vaccination : vérifiez le nom, la date et les autres champs.')
+  else if(b.shots.length)flag(s,'Vaccination présente dans une seule lecture : vérifiez le document.')
+ }
+ for(const s of b.shots){
+  if(aKeys.has(vaccineReadingKey(s)))continue
+  // Only append a distinct known product, with explicit dates and originally
+  // parsed evidence. A second occurrence of the same product may be a
+  // contradictory OCR date, not another injection; do not guess.
+  const possible=a.shots.some(t=>vnorm(t.name)===vnorm(s.name)||s.lot&&t.lot&&vnorm(s.lot)===vnorm(t.lot))
+  const independentlyParsed=parseVaccinations(s.original).shots
+  if(!possible&&matchVaccine(s.name)?.coding&&s.date&&independentlyParsed.length===1&&vaccineReadingKey(independentlyParsed[0])===vaccineReadingKey(s)&&!extra.some(t=>vaccineReadingKey(t)===vaccineReadingKey(s))){
+   extra.push(s);flag(s,'Vaccination retrouvée uniquement lors de la lecture optique : vérifiez le document.')
+  }
+ }
+ if(issues.length||b.shots.some(s=>!aKeys.has(vaccineReadingKey(s)))){
+  notes.push('Lectures PDF et OCR différentes : vérifiez les lignes signalées et les vaccinations éventuellement manquantes. Autre lecture : '+optical.slice(0,1500))
+ }
+ if(!b.shots.length)notes.push('La lecture optique n’a reconnu aucune vaccination : texte PDF conservé.')
+ return {text:extra.length?[native,...extra.map(s=>s.original)].join('\f'):native,notes,issues}
 }

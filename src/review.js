@@ -61,17 +61,40 @@ export function acknowledgeAnalysis(row,rows,pages){
  row.readingAcknowledged=readingSignature(row,reading)
  return true
 }
+export function analysisAcknowledged(row,rows,pages){
+ const {reading,blocking}=readingProblems(row,rows,pages)
+ return !blocking.length&&reading.length>0&&row.readingAcknowledged===readingSignature(row,reading)
+}
 export function analysisFlags(row,rows,pages,counts){
  const {reading,blocking}=readingProblems(row,rows,pages,counts)
  return [...blocking,...(row.readingAcknowledged===readingSignature(row,reading)?[]:reading)]
 }
+const vaccineSignature=(row,reading)=>JSON.stringify([row.name,row.date,row.lot,row.dose,row.provider,row.place,[...reading].sort()])
+function vaccineProblems(row,rows,pages,today,birth=''){
+ const reading=sourceFlags(row,pages),blocking=[]
+ if(!row.name.trim())blocking.push('Nom à compléter')
+ else if(!matchVaccine(row.name)?.coding)blocking.push('Code vaccinal non reconnu')
+ if(!row.date||vaccineDate(row.date)!==row.date||row.date>today||birth&&row.date<birth)blocking.push('Date réelle à confirmer')
+ if(row.date&&rows.some(r=>r!==row&&r.date===row.date&&(vnorm(r.name)===vnorm(row.name)||row.lot&&r.lot&&vnorm(r.lot)===vnorm(row.lot))))blocking.push('Doublon possible')
+ return {reading,blocking}
+}
+export function vaccineAcknowledged(row,rows,pages,today,birth=''){
+ const {reading,blocking}=vaccineProblems(row,rows,pages,today,birth)
+ return !blocking.length&&reading.length>0&&row.readingAcknowledged===vaccineSignature(row,reading)
+}
+export function canAcknowledgeVaccine(row,rows,pages,today,birth=''){
+ const {reading,blocking}=vaccineProblems(row,rows,pages,today,birth)
+ return !blocking.length&&reading.length>0&&row.readingAcknowledged!==vaccineSignature(row,reading)
+}
+export function acknowledgeVaccine(row,rows,pages,today,birth=''){
+ const {reading,blocking}=vaccineProblems(row,rows,pages,today,birth)
+ if(blocking.length||!reading.length)return false
+ row.readingAcknowledged=vaccineSignature(row,reading)
+ return true
+}
 export function vaccineFlags(row,rows,pages,today,birth=''){
- const flags=sourceFlags(row,pages)
- if(!row.name.trim())flags.push('Nom à compléter')
- else if(!matchVaccine(row.name)?.coding)flags.push('Code vaccinal non reconnu')
- if(!vaccineDate(row.date)||row.date>today||birth&&row.date<birth)flags.push('Date réelle à confirmer')
- if(row.date&&rows.some(r=>r!==row&&r.date===row.date&&(vnorm(r.name)===vnorm(row.name)||row.lot&&r.lot&&vnorm(r.lot)===vnorm(row.lot))))flags.push('Doublon possible')
- return flags
+ const {reading,blocking}=vaccineProblems(row,rows,pages,today,birth)
+ return [...blocking,...(row.readingAcknowledged===vaccineSignature(row,reading)?[]:reading)]
 }
 export function mergeReread(current, incoming){
  const rows=[...current],notes=[]

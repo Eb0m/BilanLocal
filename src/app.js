@@ -2,7 +2,7 @@ import {catalog} from './catalog.js'
 import {norm,match,parse,isValid,validObservation,reference,bundle,card,healthLink,hasHealthIdentity,analysisGroups,healthRows,isDifferentialPercent,compactAnalysisRows,exportRows} from './core.js'
 import {readFiles,previewPage} from './read.js'
 import {createImportProgress} from './import-progress.js'
-import {attachSources,analysisFlags,acknowledgeAnalysis,canAcknowledgeAnalysis,vaccineFlags,analysisKey,mergeReread,mergeRepair} from './review.js'
+import {attachSources,analysisFlags,acknowledgeAnalysis,canAcknowledgeAnalysis,analysisAcknowledged,vaccineFlags,vaccineAcknowledged,canAcknowledgeVaccine,acknowledgeVaccine,analysisKey,mergeReread,mergeRepair} from './review.js'
 import {vaccines,matchVaccine,vnorm,blankShot,vaccineDate,parseVaccinations} from './vaccines.js'
 const $=s=>document.querySelector(s),panel=$('#panel'),dialog=$('#modal')
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
@@ -30,7 +30,7 @@ const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOS
 const empty=()=>({person:{name:'',family:'',given:'',gender:'',birth:''},date:'',rows:[],vax:null})
 const key='BilanLocal.v1',vaxKey='BilanLocal.vax.v1'
 let prepared=null,readingNotes=[],replayFiles=[],sourcePages=[],activeSource=0
-let labEditor=null,labPriority=false
+let labEditor=null,labPriority=false,vaxEditor=null,vaxPriority=false
 const freshEntry=()=>({query:'',index:null,name:'',value:'',unit:'',ref:''})
 let entry=freshEntry(),vEntry=blankShot()
 let state=empty(),stage=1,method='file',raw='',missed=[],busy=false,remember=false,identity=false,offline=location.protocol==='file:',demo=false
@@ -56,7 +56,7 @@ function initial(vax=false){
  const state=empty();if(vax)state.vax={shots:[]}
  return {state,stage:1,method:'file',raw:'',missed:[],readingNotes:[],replayFiles:[],sourcePages:[],activeSource:0,entry:freshEntry(),vEntry:freshVEntry(),remember:false,identity:false,demo:false}
 }
-function restore(s){({state,stage,method,raw,missed,readingNotes,replayFiles,sourcePages,activeSource,entry,vEntry,remember,identity,demo}=s);prepared=null;labEditor=null;labPriority=false}
+function restore(s){({state,stage,method,raw,missed,readingNotes,replayFiles,sourcePages,activeSource,entry,vEntry,remember,identity,demo}=s);prepared=null;labEditor=null;labPriority=false;vaxEditor=null;vaxPriority=false}
 function activateMode(vax){
  const current=state.vax?'vaccins':'analyses',next=vax?'vaccins':'analyses'
  if(current===next)return
@@ -72,7 +72,7 @@ const routeFromHash=()=>{
 }
 function navigate(next,{push=true}={}){
  if(busy)return
- if(labEditor&&next!==route){alertUser('Enregistrez ou annulez la modification en cours avant de quitter le bilan.');return}
+ if(next!==route&&!flushEditor()){if(!push){try{history.replaceState(null,'','#'+route)}catch{}}return}
  if(next===route){
   window.scrollTo(0,0);return
  }
@@ -239,7 +239,7 @@ function ingestVaccines(pages=[]){
 }
 function validateShot(s){
  if(!s.name.trim())return 'Indiquez le nom exact du vaccin.'
- if(!vaccineDate(s.date)||s.date>today()||(state.person.birth&&s.date<state.person.birth))return 'Renseignez la date réelle de vaccination (pas la date de péremption).'
+ if(!s.date||vaccineDate(s.date)!==s.date||s.date>today()||(state.person.birth&&s.date<state.person.birth))return 'Renseignez la date réelle de vaccination (pas la date de péremption).'
  return ''
 }
 function addVaccine(){
@@ -315,30 +315,107 @@ document.addEventListener('change',e=>{
  if(!root.closest('dialog'))activeSource=i
  loadPreview(root,i)
 })
+const vaxFields=['name','date','lot','dose','provider','place']
+const sameVaxFields=(a,b)=>vaxFields.every(k=>String(a[k]||'').trim()===String(b[k]||'').trim())
+const vaxHasChanges=()=>!!vaxEditor&&!sameVaxFields(vaxEditor.draft,vaxEditor.baseline)
+const vaxArgs=rows=>[rows,sourcePages,today(),state.person.birth]
+function saveVax({renderAfter=true,explicit=true}={}){
+ if(!vaxEditor)return true
+ const {index,draft}=vaxEditor,rows=[...state.vax.shots]
+ const changed=vaxHasChanges(),r={...draft,...Object.fromEntries(vaxFields.map(k=>[k,String(draft[k]||'').trim()]))}
+ if(changed)delete r.readingAcknowledged
+ if(index===null){
+  if(!changed&&!explicit){vaxEditor=null;return true}
+  if(!r.name)return fieldProblem('#vax-editor input[name=name]','Indiquez le nom du vaccin.')
+  rows.push(r)
+ }else rows[index]=r
+ // Incomplete imported shots may remain in the draft; final export still
+ // requires a real date and name. Only an explicit check confirms OCR.
+ if(explicit&&index!==null&&canAcknowledgeVaccine(state.vax.shots[index],...vaxArgs(state.vax.shots)))acknowledgeVaccine(r,...vaxArgs(rows))
+ state.vax.shots=rows;vaxEditor=null;prepared=null;save()
+ if(renderAfter)render()
+ return true
+}
+function flushVax(){
+ if(!vaxEditor)return true
+ if(!vaxHasChanges()){vaxEditor=null;return true}
+ return saveVax({renderAfter:false,explicit:false})
+}
+function flushEditor(){return flushLab()&&flushVax()}
+function editorHasChanges(){return !!labEditor&&labHasChanges()||vaxHasChanges()}
+function closeEditor(){
+ const changed=editorHasChanges(),verified=$('#verified')?.checked
+ if(!flushEditor())return false
+ render()
+ if(!changed&&verified&&$('#verified'))$('#verified').checked=true
+ return true
+}
+function editVax(index=null){
+ if(vaxEditor?.index===index){closeEditor();return}
+ if(!flushVax())return
+ if(index!==null&&!state.vax.shots[index])return
+ const draft=index===null?blankShot():{...state.vax.shots[index]}
+ vaxEditor={index,draft,baseline:{...draft}}
+ render();$('#vax-editor')?.scrollIntoView({block:'nearest'})
+ if(index===null)$('#vax-editor input')?.focus()
+}
+function vaxEditorContent(){
+ const {index,draft}=vaxEditor,original=index==null?null:state.vax.shots[index]
+ const points=original?flagsFor(original):[],verify=original&&canAcknowledgeVaccine(original,...vaxArgs(state.vax.shots))
+ return `<div class="lab-editor" id="vax-editor" role="group" aria-label="Modifier la vaccination">
+ <h3>${index===null?'Ajouter une vaccination':'Modifier la vaccination'}</h3>
+ <div class="lab-edit-fields" data-vax-draft>${vaccineFields(draft)}
+ ${points.length?'<div class="lab-flags">'+points.map(f=>'<span>'+esc(f)+'</span>').join('')+'</div>':''}
+ ${original?sourceLink(original,index):''}
+ ${original?.original?'<details class="lab-raw"><summary>Texte lu sur le document</summary><p class="small">'+esc(original.original)+'</p></details>':''}
+ ${original?`<button class="link danger lab-remove" data-action="vax-remove" data-i="${index}">${icon('trash')}Retirer cette vaccination</button>`:''}</div>
+ ${verify?'<p class="small">Comparez la lecture à l’original avant de vérifier.</p>':''}
+ <div class="lab-edit-actions">${btn('vax-save',verify?'Vérifier':'Enregistrer','main')}${btn('vax-cancel','Annuler','secondary')}</div></div>`
+}
+const checkedLabel=()=>'<span class="lab-status lab-checked">Vérifié manuellement</span>'
+function vaxRow(s,i,points){
+ const open=vaxEditor?.index===i,item=matchVaccine(s.name),valid=!!s.date&&vaccineDate(s.date)===s.date&&s.date<=today()&&(!state.person.birth||s.date>=state.person.birth)
+ const status=points.length?(canAcknowledgeVaccine(s,...vaxArgs(state.vax.shots))?'Vérifier':'À compléter'):''
+ return `<article class="lab-result vax-record ${points.length?'lab-attention':''}" data-shot="${i}"><div class="lab-row">
+ <div class="lab-description"><strong>${esc(s.name||'Vaccin à compléter')}</strong><small>${esc(item?.targets||'')}</small>${status?'<span class="lab-status">'+status+'</span>':vaccineAcknowledged(s,...vaxArgs(state.vax.shots))?checkedLabel():''}</div>
+ <div class="lab-value"><strong class="lab-number vax-date">${esc(s.date?s.date.split('-').reverse().join('/'):'—')}</strong><small class="${valid?'':'lab-status'}">${valid?'':s.date?'Date à vérifier':'Date manquante'}</small></div>
+ <div class="lab-reference"><span>${esc(s.lot||'—')}</span><small>${esc(s.dose||'')}</small></div>
+ <button class="lab-edit-button" data-action="vax-edit" data-i="${i}" aria-label="${open?'Fermer':'Modifier'} ${esc(s.name||'la vaccination')}" aria-expanded="${open}">${icon(open?'close':'edit')}</button></div>
+ ${open?vaxEditorContent():''}</article>`
+}
 function reviewVaccines(){
- panel.innerHTML=`<div class="stack"><div class="line"><h2>Vérifier mes vaccins</h2>${btn('reset','Effacer','danger','trash')}</div>
- <div class="review-summary"><strong>${vaccinesCount()} vaccination(s) à vérifier</strong><span>${state.vax.shots.filter(s=>!s.date).length} date(s) à compléter</span></div>
- <div class="warn">Vérifiez chaque injection avec le carnet original. Une étiquette ne prouve pas que le vaccin a été administré. Les dates de péremption ne doivent jamais être utilisées comme dates de vaccination.</div>
- ${readingNotes.length?'<details><summary>Points à vérifier après la lecture ('+readingNotes.length+')</summary><ul>'+readingNotes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul></details>':''}
+ const flags=allFlags(),rows=state.vax.shots.map((s,i)=>({s,i,points:flags.get(s)}))
+ rows.sort((a,b)=>(a.s.date||'9999').localeCompare(b.s.date||'9999')||a.i-b.i)
+ const priority=rows.filter(r=>r.points.length),groups=vaxPriority&&priority.length?[['À vérifier en priorité',priority],['Vaccinations',rows.filter(r=>!r.points.length)]]:[['Vaccinations',rows]]
+ panel.innerHTML=`<div class="stack lab-review vax-review"><div class="line lab-review-title"><div><h2>Vérifier mes vaccins</h2><p class="small">${vaccinesCount()} vaccination(s) · ${state.vax.shots.filter(s=>!s.date).length} date(s) à compléter</p></div>${btn('reset','Effacer','danger','trash')}</div>
+ ${profile()}
+ <div class="lab-alert"><strong>Vérifiez chaque injection avec le carnet original.</strong> Une étiquette ne prouve pas une injection. Ne recopiez jamais la date de péremption.</div>
+ ${sourcePanel(false)}
+ ${priority.length?`<div class="lab-tools"><span id="attention-count" class="small">${priority.length} à vérifier en priorité</span><button class="link" data-action="attention" aria-pressed="${vaxPriority}">${vaxPriority?'Par date':'Priorité'}</button></div>`:''}
+ ${vaxList()}<div class="lab-results vax-results"><div class="lab-table-head"><span>Vaccin</span><span>Date</span><span>Lot</span><button class="lab-edit-button" data-action="vax-blank" aria-label="Ajouter une vaccination">${icon('plus')}</button></div>
+ ${groups.filter(([,g])=>g.length).map(([label,g])=>`<section class="lab-category"><h3>${label} <span>${g.length}</span></h3>${g.map(({s,i,points})=>vaxRow(s,i,points)).join('')}</section>`).join('')}
+ ${!rows.length?'<p class="small lab-empty">Ajoutez une vaccination pour continuer.</p>':''}
+ ${vaxEditor?.index===null?vaxEditorContent():''}</div>
+ <div class="lab-bottom">${btn('vax-blank','Ajouter une vaccination','link','plus')}</div>
+ <details class="lab-import-details"><summary>Détails de l’import</summary>
+ ${readingNotes.length?'<details><summary>Notes de lecture</summary><ul>'+readingNotes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul></details>':''}
  ${missed.length?'<details><summary>Texte non associé à un vaccin</summary><pre class="vax-original">'+esc(missed.join('\n'))+'</pre></details>':''}
- ${vaxList()}<div class="line attention-bar"><span id="attention-count" class="small"></span><div class="row">${btn('attention','Priorité','link')}${btn('chrono','Par date','link')}</div></div><div class="verification-layout ${sourcePages.length?'with-source':''}">${sourcePanel()}<div class="list">${state.vax.shots.map((s,i)=>`<div class="entry-card stack vax-record" data-shot="${i}"><div class="line"><strong>Vaccination ${i+1}</strong><button data-action="vax-remove" data-i="${i}" class="icon danger" aria-label="Retirer cette vaccination">${icon('trash')}</button></div><div class="review-flags" data-review-flags="${i}"></div>${vaccineFields(s)}${sourceLink(s,i)}${s.original?'<details><summary>Texte lu sur le document</summary><pre class="vax-original">'+esc(s.original)+'</pre></details>':''}</div>`).join('')}</div></div>
- <div class="line">${btn('vax-more','Ajouter une vaccination','secondary','plus')}</div>
- ${profile()}${controls()}
+ ${controls()}</details>
  <label class="check"><input id="verified" type="checkbox">J’ai vérifié le nom et la date réelle de chaque injection avec mon document original.</label>
  <div class="actions">${btn('next','Préparer l’ajout à Santé','main','right')}</div></div>`
  mountSource()
 }
 function advanceVaccines({json=false}={}){
- if(!vaccinesCount())return fieldProblem('[data-action=vax-more]','Ajoutez au moins une vaccination.')
+ if(!vaccinesCount())return fieldProblem('[data-action=vax-blank]','Ajoutez au moins une vaccination.')
  if(state.person.birth&&!validBirth())return fieldProblem('#profile input[name=birth]','Vérifiez la date de naissance.')
  for(const [i,s] of state.vax.shots.entries()){
   const error=validateShot(s)
-  if(error)return fieldProblem('[data-shot="'+i+'"] input[name="'+(!s.name.trim()?'name':'date')+'"]',error)
+  if(error){editVax(i);return fieldProblem('#vax-editor input[name='+(!s.name.trim()?'name':'date')+']',error)}
  }
  const seen=new Set()
  for(const [i,s] of state.vax.shots.entries()){
   const key=vnorm(s.name)+'|'+s.date
-  if(seen.has(key))return fieldProblem('[data-shot="'+i+'"] input[name=date]','Vérifiez ce doublon : même vaccin et même date.')
+  if(seen.has(key)){editVax(i);return fieldProblem('#vax-editor input[name=date]','Vérifiez ce doublon : même vaccin et même date.')}
   seen.add(key)
  }
  if(!json&&!identityProblem(true))return
@@ -583,10 +660,10 @@ function labGroupRow(g,flags){
  const open=labEditor?.indices[0]===i,mainStatus=!item?.code?'Correspondance à vérifier':points.length?(canAcknowledgeAnalysis(r,state.rows,sourcePages)?'Vérifier':'À corriger'):''
  return `<article class="lab-result ${points.length?'lab-attention':''}" data-row="${i}">
  <div class="lab-row">
-  <div class="lab-description"><strong>${esc(resultName(r))}</strong><small>${esc(item?.code?'LOINC '+item.code:'Code à vérifier')}</small>${mainStatus?`<span class="lab-status">${esc(mainStatus)}</span>`:''}</div>
+  <div class="lab-description"><strong>${esc(resultName(r))}</strong><small>${esc(item?.code?'LOINC '+item.code:'Code à vérifier')}</small>${mainStatus?`<span class="lab-status">${esc(mainStatus)}</span>`:analysisAcknowledged(r,state.rows,sourcePages)?checkedLabel():''}</div>
   <div class="lab-value"><strong class="lab-number">${esc(r.value||'—')}</strong><small>${esc(r.unit==='—'?'':r.unit)}</small></div>
   ${rangeCell(r)}
-  <button class="lab-edit-button" data-action="lab-edit" data-i="${i}" aria-label="${open?'Annuler la modification de':'Modifier'} ${esc(resultName(r))}" aria-expanded="${open}">${icon(open?'close':'edit')}</button>
+  <button class="lab-edit-button" data-action="lab-edit" data-i="${i}" aria-label="${open?'Fermer':'Modifier'} ${esc(resultName(r))}" aria-expanded="${open}">${icon(open?'close':'edit')}</button>
  </div>
 
  ${open?labEditorContent():''}
@@ -644,7 +721,7 @@ function switchLabTarget(index){
  return {ok:true,index:next}
 }
 function completeLab(index){
- if(labEditor?.orphanIndex===index){labEditor=null;render();return}
+ if(labEditor?.orphanIndex===index){closeEditor();return}
  const target=switchLabTarget(index)
  if(!target.ok)return
  index=target.index
@@ -655,7 +732,7 @@ function completeLab(index){
  render();$('#lab-editor')?.scrollIntoView({block:'nearest'})
 }
 function editLab(index=null){
- if(labEditor&&labEditor.indices[0]===index&&labEditor.orphanIndex==null){labEditor=null;render();return}
+ if(labEditor&&labEditor.indices[0]===index&&labEditor.orphanIndex==null){closeEditor();return}
  const target=switchLabTarget(index)
  if(!target.ok)return
  index=target.index
@@ -737,7 +814,7 @@ panel.oninput=e=>{
  if(draft&&k&&labEditor){labEditor.drafts[Number(draft.dataset.labDraft)][k]=el.value;return}
  if(el.dataset.entry){entry[el.dataset.entry]=el.value;return}
  if(state.vax&&k&&el.closest('#vax-entry')){vEntry[k]=el.value;if(k==='name'){vaccineChoices();el.closest('#vax-entry').querySelector('.vax-target').textContent=matchVaccine(el.value)?.targets||''}return}
- const shot=el.closest('[data-shot]');if(shot&&k){state.vax.shots[shot.dataset.shot][k]=el.value;if(k==='name')shot.querySelector('.vax-target').textContent=matchVaccine(el.value)?.targets||'';const count=$('.review-summary span');if(count)count.textContent=state.vax.shots.filter(s=>!s.date).length+' date(s) à compléter';$('#verified').checked=false;refreshFlags();save();return}
+ const shot=el.closest('[data-vax-draft]');if(shot&&k&&vaxEditor){vaxEditor.draft[k]=el.value;if(k==='name')shot.querySelector('.vax-target').textContent=matchVaccine(el.value)?.targets||'';return}
  if(!k)return
  if(k==='date')state.date=el.value
  else if(v&&['kind','lot','place','product'].includes(k))v[k==='product'?'name':k]=el.value
@@ -839,8 +916,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.9.6 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.9.6 · Progression globale de l’import, sans retour à zéro. Version 1.9.5 · Indices et interprétations du laboratoire, alertes liées à la lecture retenue. Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.9.7 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.9.7 · Navigation libre entre les lignes, vérification individuelle visible et tableau compact des vaccins. Version 1.9.6 · Progression globale de l’import, sans retour à zéro. Version 1.9.5 · Indices et interprétations du laboratoire, alertes liées à la lecture retenue. Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -860,12 +937,23 @@ $('#page').addEventListener('input',e=>{
 })
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button[data-action]')
- if(!b)return
+ if(!b){
+  if(busy||stage!==2||!panel.contains(e.target)||e.target.closest('button,a,input,label,select,textarea,summary,details,.lab-editor'))return
+  const row=e.target.closest('.lab-row')
+  if(row){row.querySelector('button[data-action]')?.click();return}
+  if(labEditor||vaxEditor)closeEditor()
+  return
+ }
  const action=b.dataset.action,i=Number(b.dataset.i)
+ const repairText=action==='repair'?$('#repair')?.value:''
  if(action==='close')return dialog.close()
  if(Object.hasOwn(info,action))return info[action]()
  if(busy)return
- if(labEditor&&['accueil','home','vaccin','help','reset','attention','sort','retryRead','doRetry','repair','more'].includes(action))return alertUser('Enregistrez ou annulez la modification en cours.')
+ if((labEditor||vaxEditor)&&['accueil','home','vaccin','help','reset','attention','sort','retryRead','doRetry','repair','more','chrono','vax-more'].includes(action)){
+  if(!closeEditor())return
+  // Retain the user's residual-text edits when closing the expanded row.
+  if(action==='repair'&&$('#repair'))$('#repair').value=repairText
+ }
  switch(action){
  case 'accueil':case 'home':case 'vaccin':case 'help':
   if(route===routes[action]&&(route==='analyses'||route==='vaccins')&&stage!==1){stage=1;render(true)}else navigate(routes[action]);break
@@ -897,7 +985,7 @@ document.addEventListener('click',async e=>{
  case 'confirmSuggestion':{const row=state.rows[i];if(row&&pendingSuggestion(row)){row[row.suggestion.field]=row.suggestion.value;delete row.suggestion;dialog.close();save();render()}break}
  case 'rowSource':{const row=currentRows()[i],index=row?.sourceRefs?.find(n=>sourcePages[n]);if(index!==undefined)sourceModal(index,row);break}
  case 'zoomImage':{const frame=b.closest('.source-viewer').querySelector('.source-frame'),zoom=frame.classList.toggle('zoomed');b.textContent=zoom?'Zoom −':'Zoom +';break}
- case 'attention':{if(!state.vax){labPriority=!labPriority;render();break}const flags=allFlags();currentRows().sort((a,b)=>Number(!!flags.get(b).length)-Number(!!flags.get(a).length));save();render();break}
+ case 'attention':if(state.vax)vaxPriority=!vaxPriority;else labPriority=!labPriority;render();break
  case 'chrono':if(state.vax){state.vax.shots.sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));save();render()}break
  case 'retryRead':if(replayFiles.length)show('Relire le document ?',`<p>La lecture locale peut prendre un peu plus de temps. Les valeurs et corrections existantes sont conservées ; les nouvelles concentrations ou références clairement retrouvées sont ajoutées.</p><div class="actions">${btn('close','Annuler','secondary')}${btn('doRetry','Relire le document','main')}</div>`);break
  case 'doRetry':dialog.close();await process(replayFiles,{retry:true});break
@@ -907,7 +995,7 @@ document.addEventListener('click',async e=>{
  case 'clear-text':raw='';if(!state.rows.length&&!vaccinesCount())demo=false;render();break
  case 'sample':if(state.vax){raw='| Vaccin | Date de vaccination | Lot | Dose/rappel | Professionnel |\n| --- | --- | --- | --- | --- |\n| Repevax | 2025-02-10 | AB1234 | Rappel | |\n| Vaxigrip | 2025-10-15 | EF5678 | | |';demo=true;render();break}raw='Date de prélèvement : 2025-02-10\n| Analyse | Résultat | Unité | Référence |\n| --- | --- | --- | --- |\n| Glycémie à jeun | 0,92 | g/L | 0,70 - 1,10 |\n| Hémoglobine | 14,1 | g/dL | 12 - 16 |\n| CRP | <1 | mg/L | <5 |';demo=true;render();notice('Exemple fictif chargé. Touchez Importer les résultats pour essayer.',true);break
  case 'repair':{
-  const result=parse($('#repair').value,{contextRows:state.rows})
+  const result=parse(repairText,{contextRows:state.rows})
   if(result.conflict||result.date&&state.date&&state.date!==result.date)return alertUser('Vérifiez les dates de prélèvement.')
   if(!result.rows.length&&result.skipped.length)return alertUser('Utilisez la forme Analyse ; Résultat ; Unité ; Référence.')
   const recovered=mergeRepair(state.rows,compactAnalysisRows(attachSources(result.rows,sourcePages)))
@@ -923,7 +1011,11 @@ document.addEventListener('click',async e=>{
  case 'manual-remove':state.rows.splice(i,1);save();render();break
  case 'vax-pick':vEntry.name=vaccines[i].name;render();$('#vax-entry input[name=date]').focus();break
  case 'vax-add':addVaccine();break
- case 'vax-remove':state.vax.shots.splice(i,1);save();render();break
+ case 'vax-edit':editVax(i);break
+ case 'vax-blank':editVax();break
+ case 'vax-save':saveVax();break
+ case 'vax-cancel':vaxEditor=null;render();break
+ case 'vax-remove':state.vax.shots.splice(i,1);vaxEditor=null;save();render();break
  case 'vax-more':stage=1;method='edit';render(true);break
  case 'return':if(state.vax&&stage===1&&method==='edit'&&Object.values(vEntry).some(Boolean))return alertUser('Ajoutez la vaccination en cours ou videz ses champs avant de vérifier.');if(stage===1&&method==='edit'&&entry.index!==null&&(entry.value||entry.ref))return alertUser('Ajoutez d’abord l’analyse en cours à votre bilan, ou choisissez Changer pour l’annuler.');stage=2;render(true);break
  case 'complete-identity':stage=2;render();identityProblem(true);break
@@ -937,7 +1029,7 @@ document.addEventListener('click',async e=>{
  case 'blank':stage=2;editLab();break
  case 'sort':state.rows.sort((a,b)=>(match(a.name,a.unit)?.group||'ZZ').localeCompare(match(b.name,b.unit)?.group||'ZZ','fr'));save();render();break
  case 'remove':state.rows.splice(i,1);save();render();break
- case 'next-json':case 'next':e.preventDefault();if(labEditor){const changed=labHasChanges(),verified=$('#verified')?.checked;if(!flushLab())break;render();if(!changed&&verified&&$('#verified'))$('#verified').checked=true;if(changed){fieldProblem('#verified','Modification enregistrée. Confirmez à nouveau la vérification du bilan.');break}}advance({json:action==='next-json'});break
+ case 'next-json':case 'next':e.preventDefault();if(labEditor||vaxEditor){const changed=editorHasChanges(),verified=$('#verified')?.checked;if(!flushEditor())break;render();if(!changed&&verified&&$('#verified'))$('#verified').checked=true;if(changed){fieldProblem('#verified','Modification enregistrée. Confirmez à nouveau la vérification du bilan.');break}}advance({json:action==='next-json'});break
  case 'card':case 'json':await download(action==='card');break
  }
 })

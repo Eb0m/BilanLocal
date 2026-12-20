@@ -485,3 +485,14 @@ label.validation-error{padding:7px}
 .field-problem button{display:flex;padding:5px 0;font-size:12px;min-height:44px;text-align:left}
 .check.validation-error{flex-wrap:wrap}
 .check.validation-error .field-problem{flex-basis:100%}
+
+/* Review navigation is shared by analyses and vaccines. */
+.lab-row{cursor:pointer}
+.lab-status.lab-checked{color:#057757;font-weight:600}
+.vax-results .lab-table-head,.vax-results .lab-row{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,.7fr) 44px}
+.vax-results .vax-date{font-size:13px;font-variant-numeric:tabular-nums}
+.vax-results .lab-value small.lab-status{color:#915300}
+@media(max-width:600px){
+ .vax-results .lab-table-head,.vax-results .lab-row{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,.68fr) 40px}
+ .vax-results .vax-date{font-size:12px}
+}

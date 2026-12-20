@@ -1,4 +1,4 @@
-import {match,norm,isValid,validObservation,isReadableReference,metricKey,isDifferentialPercent} from './core.js'
+import {match,norm,isValid,validObservation,isReadableReference,metricKey,isDifferentialPercent,readingCandidate} from './core.js'
 import {matchVaccine,vnorm,vaccineDate} from './vaccines.js'
 // A source is linked only when the exact extracted line(s) occur on a page.
 // Multiple occurrences remain explicitly ambiguous, never assigned by guess.
@@ -21,7 +21,13 @@ export function sourceFlags(row,pages){
  // notes, not to unrelated result cards. Only a specific matching issue
  // may be shown beside a laboratory observation.
  if(row.unit)for(const p of refs.map(i=>pages[i]).filter(Boolean))
-  for(const issue of p.issues||[])if(issue.key===metricKey(row))result.push(issue.message)
+  for(const issue of p.issues||[])if(issue.key===metricKey(row)){
+   // Candidate-specific checks must describe the selected reading, not
+   // another OCR hypothesis. A real disagreement remains a separate alert.
+   if(issue.candidate&&issue.candidate!==readingCandidate(row))continue
+   if(issue.kind==='recovered'&&p.agreements?.includes(issue.candidate))continue
+   result.push(issue.message)
+  }
  // Reverse-order reports from the two OCR passes represent the same
  // disagreement; show it once, without suppressing a genuinely different pair.
  const keys=new Set()
@@ -34,7 +40,7 @@ export function sourceFlags(row,pages){
 }
 // Keep the acknowledgement bound to these exact fields and the observed
 // OCR warnings. A later modification or conflicting reread invalidates it.
-const readingSignature=(row,flags)=>JSON.stringify([row.name,row.value,row.unit,row.ref,[...flags].sort()])
+const readingSignature=(row,flags)=>JSON.stringify([row.name,row.value,row.unit,row.ref,row.labDetails||[],[...flags].sort()])
 function readingProblems(row,rows,pages,counts){
  const reading=sourceFlags(row,pages),blocking=[],item=match(row.name,row.unit)
  if(row.suggestion&&row[row.suggestion.field]===row.suggestion.from)blocking.push(row.suggestion.message)

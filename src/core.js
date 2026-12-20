@@ -96,12 +96,71 @@ const equivalentCount=(first,value,unit)=>{
 // Recognize only the standard headings; never discard an arbitrary unknown
 // medical result. A suspicious OCR rendition of IDR is retained un-coded.
 const isHeading=s=>/^(?:nature de l['’]échantillon\s*:\s*sang|num[ée]ration plaquettaire|intervalle[s]? de r[ée]f[ée]rence(?:\s+ant[ée]riorit[ée]s?)?|ant[ée]riorit[ée]s?|h[ée]matologie|h[ée]mogramme|formule leucocytaire|num[ée]ration formule sanguine|nfs|\(technique [^)]+\)|modification des valeurs de r[ée]f[ée]rence\b.*)$/i.test(s)
+// Supporting lab data are not interchangeable with the primary LOINC result.
+const serology=r=>match(r.name,r.unit)?.group==='Sérologies et PCR'
+const labLabel=s=>norm(s).replace(/^(?:recherche|index|indice|rapport|ratio|titre)(?: de la| de l| des| du| de)? /,'').replace(/\bac\b/g,'anticorps').replace(/\bhiv\b/g,'vih').replace(/\bhcv\b/g,'vhc').replace(/\bhav\b/g,'vha').replace(/\bqualitatif\b/g,'').trim()
+const labFamily=r=>labLabel(match(r.name,r.unit)?.name||r.name)
+const labAlias=(r,label)=>serology(r)&&[r.name,...match(r.name,r.unit).aliases].some(a=>labLabel(a)===labLabel(label))
+const indexLine=new RegExp(String.raw`^((?:index|indice|rapport|ratio)\s+.+?)\s+([<>≤≥]=?\s*${numberText}|${numberText})(?:\s+(COI|S\s*\/\s*CO|index|ratio|U\s*\/\s*CO))?\s*((?:\([^)]*\)(?:\s+\d+(?:[.,]\d+)?)?|[<>≤≥]=?\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*[-–—]\s*\d+(?:[.,]\d+)?)?)$`,'i')
+const labInterpretation=s=>/^(?:interpr[ée]tation\s*:|(?:index|indice|rapport|ratio|titre)\s*(?:[<>≤≥]|entre\b))/i.test(s)&&/\d/.test(s)&&/n[ée]gati|positi|[ée]quivoque|douteu|ind[ée]termin/i.test(s)
+function attachLabDetails(page,pageRows,skipped,skipStart){
+ const candidates=pageRows.filter(serology)
+ if(!candidates.length)return
+ const consumed=new Set()
+ let active=null
+ const add=(r,d)=>{if(!r.labDetails)r.labDetails=[];if(!r.labDetails.some(x=>x.text===d.text))r.labDetails.push(d)}
+ for(const raw of page.split(/\r?\n/)){
+  const s=raw.replace(/[*_]/g,'').trim()
+  if(!s)continue
+  const exact=candidates.filter(r=>r.original===raw)
+  if(exact.length===1){active=exact[0];continue}
+  if(active&&labInterpretation(s)){
+   add(active,{kind:'interpretation',text:raw});consumed.add(raw);continue
+  }
+  const index=s.match(indexLine)
+  if(index){
+   const [,name,value,unit='',rest]=index,ref=isolateReference(rest)
+   const matching=candidates.filter(r=>labAlias(r,name))
+   if(matching.length===1&&(!rest||ref&&isReadableReference(ref))&&numeric.test(normalizeNumber(value))){
+    active=matching[0]
+    add(active,{kind:'index',name,value:normalizeNumber(value),unit,ref,text:raw})
+    consumed.add(raw);continue
+   }
+   // A named but unreadable/ambiguous index never establishes context for a note.
+   active=null;continue
+  }
+  if(active&&/^\((?:technique\b|m[ée]thode\b|[ée]lectro\w*|immuno\w*|chimiluminescence\b|elisa\b|eclia\b|cmia\b)/i.test(s)){
+   add(active,{kind:'method',text:raw});consumed.add(raw);continue
+  }
+  active=null
+ }
+ // Combine an explicitly reported qualitative result and a quantitative
+ // titre only if the catalogue names identify the same analyte uniquely.
+ // The original qualitative statement is preserved, never calculated.
+ for(const q of candidates.filter(r=>r.unit==='—')){
+  const family=labFamily(q),qual=candidates.filter(r=>r.unit==='—'&&labFamily(r)===family)
+  const quantitative=candidates.filter(r=>r.unit!=='—'&&labFamily(r)===family)
+  if(qual.length!==1||quantitative.length!==1||!/^titre\b/i.test(quantitative[0].name))continue
+  const r=quantitative[0]
+  add(r,{kind:'qualitative',name:q.name,value:q.value,unit:'—',ref:q.ref,text:q.original})
+  for(const d of q.labDetails||[])add(r,d)
+  q.contextOnly=true
+ }
+ for(const r of candidates){
+  const indices=(r.labDetails||[]).filter(d=>d.kind==='index')
+  if(new Set(indices.map(d=>JSON.stringify([labLabel(d.name),comparable(d.value),d.unit,normalizeReference(d.ref)]))).size>1){
+   r.reviewWarnings=[...new Set([...(r.reviewWarnings||[]),'Plusieurs indices lus pour cette analyse : comparez les lignes au document.'])]
+  }
+ }
+ // Remove only successfully attached contextual lines from the residual text.
+ for(let k=skipped.length-1;k>=skipStart;k--)if(consumed.has(skipped[k]))skipped.splice(k,1)
+}
 export function parse(text,{contextRows=[]}={}){
  const rows=[],skipped=[]
  let date='',conflict=false
  for(const page of String(text).split('\f')){
   let previous=null,unreadCreatinine=null
-  const pageStart=rows.length
+  const pageStart=rows.length,skipStart=skipped.length
   const englishTable=/test\s+name\s+result\s+reference\s+range|test values\s+lab\s*:/i.test(page)
   // A table with several date headers and blank cells cannot be flattened
   // safely: results might belong to earlier draws. Do not select one.
@@ -120,6 +179,7 @@ s=s.replace(/^(I\s*\.?\s*D\s*\.?\s*R\s*\.?)\s*\.?\s*(?=\d)/i,'$1 ')
    if(!s||/^[| :\-]+$/.test(s)||/^\|?\s*(analyse|paramètre|examen)\s*[|;\t]/i.test(s))continue
    const prior=previous,priorCreatinine=unreadCreatinine;previous=null;unreadCreatinine=null
    if(isHeading(s)||/^valid[ée] par\s+.+\s+page\s+\d+\s+(?:sur|\/)\s*\d+$/i.test(s))continue
+   if(labInterpretation(s)){skipped.push(raw);continue}
    if(/^à confirmer \(lectures /i.test(s)){skipped.push(raw);continue}
    const dates=[...s.matchAll(/(?:pr[ée]l[èe]v(?:[ée]s?|ement)|date du bilan)(?: le)?\s*:?\s*(\d{4}-\d\d-\d\d|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})/gi)]
    if(dates.length){for(const d of dates){const valid=vaccineDate(d[1].replace(/^(\d{1,2})-(\d{1,2})-(\d{4})$/,'$1/$2/$3'));if(!valid){skipped.push(raw);continue}if(date&&date!==valid)conflict=true;date=valid}continue}
@@ -250,11 +310,8 @@ s=s.replace(/^(I\s*\.?\s*D\s*\.?\s*R\s*\.?)\s*\.?\s*(?=\d)/i,'$1 ')
   // confusion may be repaired automatically, with actual CBC context,
   // an explicit compatible unit, a numeric value and no competing IDR.
   const pageRows=rows.slice(pageStart)
-  if(pageRows.some(r=>match(r.name,r.unit)?.code==='16935-9')){
-   for(const r of pageRows.filter(r=>match(r.name,r.unit)?.code==='22322-2')){
-    skipped.push(r.original);rows.splice(rows.indexOf(r),1)
-   }
-  }
+  attachLabDetails(page,pageRows,skipped,skipStart)
+  for(const r of pageRows.filter(r=>r.contextOnly))rows.splice(rows.indexOf(r),1)
   const cbcCodes=new Set(pageRows.filter(r=>match(r.name,r.unit)?.group==='Hémogramme').map(r=>match(r.name,r.unit).code))
   const idrCandidates=pageRows.filter(r=>r.suggestion?.field==='name'&&r.suggestion.value==='IDR')
   if(idrCandidates.length===1&&cbcCodes.size>=2&&!rows.some(r=>match(r.name,r.unit)?.code==='788-0')&&!contextRows.some(r=>match(r.name,r.unit)?.code==='788-0')){
@@ -336,9 +393,19 @@ const sameAnalysis=(a,b)=>{
 const comparable=v=>{
  const text=normalizeNumber(v).replaceAll(',','.').replace(/\s/g,'').replace('≤','<=').replace('≥','>=')
  const n=text.match(numeric)
- return n?(n[1]||'')+String(Number(n[2])):norm(text)
+ const label=norm(text)
+ return n?(n[1]||'')+String(Number(n[2])):/^negati[fv]e?$/.test(label)?'negatif':/^positi[fv]e?$/.test(label)?'positif':label
 }
 const equalResult=(a,b)=>unitKey(a.unit)===unitKey(b.unit)&&comparable(a.value)===comparable(b.value)||equivalentCount(a,b.value,b.unit)
+const comparableReference=r=>{
+ const ref=normalizeReference(r.ref).replace(/\s/g,'').replace('≤','<=').replace('≥','>=')
+ const {low,high}=reference(r),op=ref.match(/^[<>]=?/)?.[0]
+ return low!=null||high!=null?JSON.stringify([low??null,high??null,op||'']):ref
+}
+export const readingCandidate=r=>JSON.stringify([metricKey(r),comparable(r.value),comparableReference(r)])
+const labDetailKey=d=>d.kind+'|'+(d.name?labLabel(d.name):'')
+const labDetailValue=d=>d.kind==='index'||d.kind==='qualitative'?JSON.stringify([comparable(d.value),unitKey(d.unit),normalizeReference(d.ref).replace(/\s/g,'')]):d.text.trim()
+const serializedRow=r=>[r.name,r.value,r.unit,r.ref].join(' | ')+(r.labDetails?.length?'\n'+r.labDetails.map(d=>d.text).join('\n'):'')
 export function needsOpticalRead(text,hasLargeImage=false){
  const parsed=parse(text)
  if(!parsed.rows.length||hasLargeImage||parsed.conflict)return true
@@ -351,8 +418,8 @@ export function needsOpticalRead(text,hasLargeImage=false){
      /\d[.,]?\d*\s*(?:[µμmngk]?g\s*\/\s*[dDmM]?L|[mµμ]?mol\s*\/\s*L|[Uu]I?\s*\/\s*L|%|G\s*\/\s*L|T\s*\/\s*L)\b/i.test(line)
  })
 }
-export function combinePageReadings(native,optical,{force=false,verifiedPDF=false,visualFirst=false}={}){
- const a=parse(native),b=parse(optical),notes=[],issues=[]
+export function combinePageReadings(native,optical,{force=false,verifiedPDF=false,visualFirst=false,independent=true}={}){
+ const a=parse(native),b=parse(optical),notes=[],issues=[],agreements=[]
  // Never merge two visible sampling dates or a page containing multiple dates.
  if(a.conflict||b.conflict||a.date&&b.date&&a.date!==b.date){
    notes.push('Les deux lectures ne concordent pas sur la date du prélèvement. Vérifiez le document et séparez les bilans si nécessaire.')
@@ -370,12 +437,39 @@ export function combinePageReadings(native,optical,{force=false,verifiedPDF=fals
  const extra=[],repairs=new Map()
  for(const r of b.rows){
    const existing=a.rows.filter(x=>sameAnalysis(x,r))
+   // A qualitative reading may have been folded into the explicit titre
+   // of the other reading. Compare it rather than creating a second titre.
+   if(!existing.length&&serology(r)&&r.unit==='—'){
+    const paired=a.rows.filter(x=>serology(x)&&x.unit!=='—'&&labFamily(x)===labFamily(r)&&/^titre\b/i.test(x.name))
+    if(paired.length===1){
+     const x=paired[0],d=x.labDetails?.find(d=>d.kind==='qualitative')
+     if(d&&comparable(d.value)!==comparable(r.value))issues.push({key:metricKey(x),message:'Résultat qualitatif différent entre les lectures : '+d.value+' / '+r.value+'. Vérifiez l’original.'})
+     if(d)continue
+    }
+   }
    if(existing.length){
      if(!existing.some(x=>equalResult(x,r))){
        notes.push('Lecture différente pour '+r.name+' ('+r.unit+') : vérifiez la valeur sur l’original.')
        for(const x of existing)issues.push({key:metricKey(x),message:verifiedPDF?'Deux lectures différentes : '+(visualFirst?'rendu '+x.value+' '+x.unit+' · texte '+r.value+' '+r.unit:'texte '+x.value+' '+x.unit+' · rendu '+r.value+' '+r.unit)+'. Vérifiez l’original.':'Deux lectures différentes : '+x.value+' '+x.unit+' / '+r.value+' '+r.unit+'. Vérifiez l’original.'})
      }
      else for(const x of existing){
+       if(!equalResult(x,r))continue
+       if(independent&&readingCandidate(x)===readingCandidate(r)&&existing.length===1&&b.rows.filter(y=>sameAnalysis(y,r)).length===1)agreements.push(readingCandidate(x))
+       // Context from the other reading can supplement a unique primary
+       // result, but conflicting details are not silently substituted.
+       if(r.labDetails?.length&&existing.length===1&&b.rows.filter(y=>sameAnalysis(y,r)).length===1){
+        const additions=[]
+        for(const d of r.labDetails){
+         const known=(x.labDetails||[]).filter(k=>labDetailKey(k)===labDetailKey(d))
+         if(known.length&&!known.some(k=>labDetailValue(k)===labDetailValue(d)))issues.push({key:metricKey(x),message:'Informations complémentaires différentes entre les lectures : vérifiez le document.'})
+         else if(!known.length)additions.push(d)
+        }
+        if(additions.length&&!x.original.includes('\n')&&native.split('\n').filter(l=>l===x.original).length===1){
+         const old=repairs.get(x.original)||a.rows.filter(y=>y.original===x.original)
+         repairs.set(x.original,old.map(y=>metricKey(y)===metricKey(x)?{...y,labDetails:[...(y.labDetails||[]),...additions]}:y))
+         issues.push({key:metricKey(x),message:'Informations complémentaires retrouvées lors de la relecture : vérifiez le document.'})
+        }
+       }
        const aRef=reference(x),bRef=reference(r),sameUnit=unitKey(x.unit)===unitKey(r.unit)
        if(sameUnit&&x.ref&&r.ref&&isReadableReference(x.ref)&&isReadableReference(r.ref)&&(aRef.low!==bRef.low||aRef.high!==bRef.high||normalizeReference(x.ref).replaceAll(' ','').replace('≤','<=').replace('≥','>=')!==normalizeReference(r.ref).replaceAll(' ','').replace('≤','<=').replace('≥','>=')&&(/^[<>≤≥]/.test(normalizeReference(x.ref))||/^[<>≤≥]/.test(normalizeReference(r.ref)))))issues.push({key:metricKey(x),message:'Intervalle de référence différent entre les lectures'})
        if(sameUnit&&equalResult(x,r)&&(!x.ref||!isReadableReference(x.ref))&&r.ref&&isReadableReference(r.ref)&&existing.length===1&&b.rows.filter(y=>sameAnalysis(y,r)).length===1&&!x.original.includes('\n')&&native.split('\n').filter(l=>l===x.original).length===1){
@@ -383,7 +477,7 @@ export function combinePageReadings(native,optical,{force=false,verifiedPDF=fals
          // Keep both fields of a paired observation if replacing a line.
          const current=repairs.get(x.original)||siblings
          repairs.set(x.original,current.map(y=>metricKey(y)===metricKey(x)?{...y,ref:r.ref}:y))
-         issues.push({key:metricKey(x),message:'Référence retrouvée lors d’une seconde lecture : vérifiez l’original.'})
+         issues.push({key:metricKey(x),kind:'recovered',candidate:readingCandidate({...x,ref:r.ref}),message:'Référence retrouvée lors d’une seconde lecture : vérifiez l’original.'})
        }
      }
      continue
@@ -392,11 +486,24 @@ export function combinePageReadings(native,optical,{force=false,verifiedPDF=fals
      notes.push('Une ligne optique ambiguë n’a pas été ajoutée : '+r.original)
      continue
    }
-   extra.push(r);issues.push({key:metricKey(r),message:'Résultat retrouvé lors d’une seconde lecture : vérifiez la valeur, l’unité et la colonne sur l’original.'})
+   if(serology(r)&&r.unit!=='—'){
+    const paired=a.rows.filter(x=>serology(x)&&x.unit==='—'&&labFamily(x)===labFamily(r))
+    const q=r.labDetails?.find(d=>d.kind==='qualitative')
+    if(paired.length===1&&q){
+     if(comparable(q.value)!==comparable(paired[0].value)){
+      issues.push({key:metricKey(paired[0]),message:'Résultat qualitatif différent entre les lectures : '+paired[0].value+' / '+q.value+'. Vérifiez l’original.'})
+      notes.push('Titre complémentaire non réuni : résultats qualitatifs divergents pour '+r.name+'.')
+      continue
+     }
+     // The existing printed qualitative line is already present in native.
+     r.labDetails=r.labDetails.filter(d=>d.kind!=='qualitative')
+    }
+   }
+   extra.push(r);issues.push({key:metricKey(r),kind:'recovered',candidate:readingCandidate(r),message:'Résultat retrouvé lors d’une seconde lecture : vérifiez la valeur, l’unité et la colonne sur l’original.'})
  }
  if(extra.length)notes.push(extra.length+' analyse(s) supplémentaire(s) détectée(s) par OCR. Vérifiez ces résultats sur le document.')
- const repaired=native.split('\n').map(l=>repairs.has(l)?repairs.get(l).map(r=>[r.name,r.value,r.unit,r.ref].join(' | ')).join('\n'):l).join('\n')
- return {text:withDate(repaired,a)+(extra.length?'\n'+extra.map(r=>[r.name,r.value,r.unit,r.ref].join(' | ')).join('\n'):''),notes,issues}
+ const repaired=native.split('\n').map(l=>repairs.has(l)?repairs.get(l).map(r=>serializedRow({...r,labDetails:(r.labDetails||[]).filter(d=>!native.split('\n').includes(d.text))})).join('\n'):l).join('\n')
+ return {text:withDate(repaired,a)+(extra.length?'\n'+extra.map(serializedRow).join('\n'):''),notes,issues,agreements}
 }
 // Every lab PDF is compared with its actual rendered page. A scan with a
 // hidden text layer, or an obviously less complete native reading, can use
@@ -482,7 +589,13 @@ export function bundle(state,{health=false}={}){
    }
    const {low,high}=reference(r)
    const range={...(low!=null?{low:quantity(low,r.unit)}:{}),...(high!=null?{high:quantity(high,r.unit)}:{}),...(low==null||high==null?{text:r.ref}: {})}
-   return {resourceType:'Observation',status:'final',category:[{coding:[{system:'http://terminology.hl7.org/CodeSystem/observation-category',code:'laboratory'}]}],subject,code,effectiveDateTime:date,valueString,valueQuantity,valueCodeableConcept,...(r.ref&&(!health||low!=null||high!=null)&&{referenceRange:[range]}),...(!health&&{note:[{text:'Transcription personnelle non vérifiée.'}]})}
+   const printedQual=(r.labDetails||[]).filter(d=>d.kind==='qualitative')
+   const supporting=(r.labDetails||[]).filter(d=>d.kind==='index').map(d=>{
+     const n=d.value.match(numeric),{low,high}=reference(d)
+     return {code:{text:d.name},valueQuantity:{value:Number(n[2].replace(',','.')),...(n[1]?{comparator:({'≤':'<=','≥':'>='})[n[1]]||n[1]}:{}),...(d.unit?{unit:d.unit}:{})},...(d.ref?{referenceRange:[{...(low!=null?{low:{value:low,...(d.unit?{unit:d.unit}:{})}}:{}),...(high!=null?{high:{value:high,...(d.unit?{unit:d.unit}:{})}}:{}),text:d.ref}]}:{})}
+   })
+   const contextNotes=(r.labDetails||[]).filter(d=>['interpretation','method'].includes(d.kind)).map(d=>({text:d.text}))
+   return {resourceType:'Observation',status:'final',category:[{coding:[{system:'http://terminology.hl7.org/CodeSystem/observation-category',code:'laboratory'}]}],subject,code,effectiveDateTime:date,valueString,valueQuantity,valueCodeableConcept,...(r.ref&&(!health||low!=null||high!=null)&&{referenceRange:[range]}),...(printedQual.length===1?{interpretation:[{text:printedQual[0].value}]}:{}),...(!health&&{...(supporting.length?{component:supporting}:{}),note:[{text:'Transcription personnelle non vérifiée.'},...contextNotes]})}
  }
  const resources=vax?(vax.shots||[vax]).map(shot=>{
    const known=matchVaccine(shot.name)

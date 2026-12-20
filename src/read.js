@@ -1,6 +1,6 @@
 import {createWorker} from 'tesseract.js'
 import {gunzipSync} from 'fflate'
-import {needsOpticalRead,combinePageReadings,reconcilePdfPage,parse,metricKey,match,reference,analysisGroups,isDifferentialPercent,isReadableReference} from './core.js'
+import {needsOpticalRead,combinePageReadings,reconcilePdfPage,parse,metricKey,match,reference,analysisGroups,isDifferentialPercent,isReadableReference,readingCandidate} from './core.js'
 import {needsVaccineOptical,combineVaccineReadings} from './vaccines.js'
 import {pdfTextLines as lines} from './pdf-layout.js'
 import {letterboxBounds} from './image-layout.js'
@@ -77,7 +77,7 @@ export async function readFiles(files,notify,force,vaccine=false){
    }
    let result=await worker.recognize(canvas,{}, {text:true,tsv:!vaccine})
    let text=result.data.text
-   const notes=[],issues=[]
+   const notes=[],issues=[],agreements=[]
    let rereadGrid=false,localized=[]
    if(!vaccine){
      const first=parse(text)
@@ -92,7 +92,7 @@ export async function readFiles(files,notify,force,vaccine=false){
              // The primary reading is never replaced when it already holds
              // results. Add only unambiguous named rows from the second read.
              if(!first.rows.length){result=second;text=second.data.text}
-             else{const merged=combinePageReadings(text,second.data.text);text=merged.text;issues.push(...(merged.issues||[]));notes.push(...merged.notes)}
+             else{const merged=combinePageReadings(text,second.data.text);text=merged.text;issues.push(...(merged.issues||[]));agreements.push(...(merged.agreements||[]));notes.push(...merged.notes)}
              rereadGrid=true;notes.push('Deuxième lecture optique des tableaux utilisée : vérifiez les lignes récupérées sur l’original.')
            }
          }finally{grid.width=grid.height=1}
@@ -231,20 +231,20 @@ export async function readFiles(files,notify,force,vaccine=false){
      // First use the same OCR's word coordinates to reunite separately
      // detected columns; then, for an incomplete CBC, perform another
      // independent page segmentation. Preserve existing explicit results.
-     const augment=secondary=>{
+     const augment=(secondary,independent=true)=>{
        if(!secondary.trim()||secondary===text)return
-       const old=parse(text),merged=combinePageReadings(text,secondary)
+       const old=parse(text),merged=combinePageReadings(text,secondary,{independent})
        const next=parse(merged.text)
        if(next.conflict)return
-       const score=p=>p.rows.filter(r=>match(r.name,r.unit)?.code&&!isDifferentialPercent(r)).length*4+p.rows.filter(r=>!isDifferentialPercent(r)&&r.ref&&isReadableReference(r.ref)).length
+       const score=p=>p.rows.filter(r=>match(r.name,r.unit)?.code&&!isDifferentialPercent(r)).length*4+p.rows.filter(r=>!isDifferentialPercent(r)&&r.ref&&isReadableReference(r.ref)).length+p.rows.reduce((n,r)=>n+(r.labDetails?.length||0)*0.1,0)
        // Divergent reads are surfaced even when they add no observations.
-       issues.push(...(merged.issues||[]))
+       issues.push(...(merged.issues||[]));agreements.push(...(merged.agreements||[]))
        if(score(next)>score(old)){
          text=merged.text;notes.push('Lecture complémentaire des colonnes : vérifiez les données retrouvées sur l’original.')
        }
      }
      if(incompleteCBC(text)){
-       augment(visualText(result.data.tsv))
+       augment(visualText(result.data.tsv),false)
        // Low-resolution images benefit from another raster size. Keep the
        // original image intact and the larger temporary bitmap bounded.
        if(image&&Math.max(canvas.width,canvas.height)<2400){
@@ -253,7 +253,7 @@ export async function readFiles(files,notify,force,vaccine=false){
          try{
            const ctx=larger.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,larger.width,larger.height);ctx.imageSmoothingQuality='high';ctx.drawImage(image,0,0,larger.width,larger.height)
            const alt=await worker.recognize(larger,{}, {text:true,tsv:true})
-           augment(alt.data.text);augment(visualText(alt.data.tsv))
+           augment(alt.data.text);augment(visualText(alt.data.tsv),false)
          }finally{larger.width=larger.height=1}
        }
        for(const mode of ['4','11']){
@@ -263,7 +263,7 @@ export async function readFiles(files,notify,force,vaccine=false){
            await worker.setParameters({tessedit_pageseg_mode:mode,tessedit_char_whitelist:''})
            const alternate=await worker.recognize(canvas,{}, {text:true,tsv:true})
            augment(alternate.data.text)
-           if(incompleteCBC(text))augment(visualText(alternate.data.tsv))
+           if(incompleteCBC(text))augment(visualText(alternate.data.tsv),false)
          }finally{await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''})}
        }
        if(incompleteCBC(text)&&localized.length){
@@ -298,11 +298,11 @@ export async function readFiles(files,notify,force,vaccine=false){
      })
      if(suspicious.length){
        for(const row of suspicious){
-         issues.push({key:metricKey(row),message:'Valeur très éloignée de la référence imprimée : vérifiez les chiffres sur l’original.'})
+         issues.push({key:metricKey(row),kind:'candidate',candidate:readingCandidate(row),message:'Valeur très éloignée de la référence imprimée : vérifiez les chiffres sur l’original.'})
        }
      }
    }
-   return {text,notes,issues,confidence:Number.isFinite(result.data.confidence)?result.data.confidence:null}
+   return {text,notes,issues,agreements,confidence:Number.isFinite(result.data.confidence)?result.data.confidence:null}
  }
  try{
    for(const [fileIndex,file] of files.entries()){
@@ -319,7 +319,7 @@ export async function readFiles(files,notify,force,vaccine=false){
          notify('Page '+n+' sur '+doc.numPages)
          const page=await doc.getPage(n)
          notify('Page '+n+' sur '+doc.numPages+' · lecture du texte PDF…')
-         let text='',confidence=null,method='pdf',pageNotes=[],issues=[]
+         let text='',confidence=null,method='pdf',pageNotes=[],issues=[],agreements=[]
          try{text=lines((await page.getTextContent()).items)}catch{pageNotes.push('Le texte de cette page est illisible. Lecture optique utilisée.')}
          let largeImage=false
          if(!vaccine||!force&&!needs(text)){
@@ -351,14 +351,14 @@ export async function readFiles(files,notify,force,vaccine=false){
                  for(const alt of [visualText(alternate.data.tsv),alternate.data.text]){
                    if(!parse(alt).rows.some(r=>match(r.name,r.unit)?.code==='788-0'))continue
                    const m=combinePageReadings(recognized.text,alt,{force:true})
-                   recognized={...recognized,text:m.text,notes:[...recognized.notes,...m.notes],issues:[...recognized.issues,...(m.issues||[])]};break
+                   recognized={...recognized,text:m.text,notes:[...recognized.notes,...m.notes],issues:[...recognized.issues,...(m.issues||[])],agreements:[...(recognized.agreements||[]),...(m.agreements||[])]};break
                  }
                }finally{await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''})}
              }
              confidence=recognized.confidence;method='mixte'
              const combined=vaccine?combine(text,recognized.text,{force}):reconcilePdfPage(text,recognized.text,{largeImage,force})
              text=combined.text
-             pageNotes.push(...combined.notes,...(recognized.notes||[]));issues.push(...(combined.issues||[]),...(recognized.issues||[]))
+             pageNotes.push(...combined.notes,...(recognized.notes||[]));issues.push(...(combined.issues||[]),...(recognized.issues||[]));agreements.push(...(combined.agreements||[]),...(recognized.agreements||[]))
            }catch(e){
              if(!text.trim())throw e
              pageNotes.push('La lecture optique a échoué. Le texte du PDF a été conservé.')
@@ -367,7 +367,7 @@ export async function readFiles(files,notify,force,vaccine=false){
          if(confidence!==null&&confidence<85)pageNotes.push('Reconnaissance optique incertaine sur cette page : vérifiez particulièrement les caractères et les chiffres.')
          if(!vaccine&&/ant[ée]riorit[ée]|r[ée]sultats? ant[ée]rieurs?|historique des r[ée]sultats/i.test(text))pageNotes.push('Des résultats antérieurs sont mentionnés : vérifiez la colonne du prélèvement actuel.')
          notes.push(...pageNotes.map(note=>'Document '+(fileIndex+1)+' · page '+n+' · '+note))
-         pages.push({file,page:n,total:doc.numPages,text,method,confidence,notes:pageNotes,issues})
+         pages.push({file,page:n,total:doc.numPages,text,method,confidence,notes:pageNotes,issues,agreements})
          results.push(text)
          page.cleanup()
        }
@@ -408,14 +408,14 @@ export async function readFiles(files,notify,force,vaccine=false){
               const ctx=alt.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,alt.width,alt.height);ctx.imageSmoothingQuality='high'
               ctx.drawImage(img,0,top,img.width,height,0,0,alt.width,alt.height)
               const second=await scan(alt),mixed=combinePageReadings(recognized.text,second.text)
-              recognized={...recognized,text:mixed.text,notes:[...recognized.notes,...mixed.notes],issues:[...recognized.issues,...second.issues,...(mixed.issues||[])]}
+              recognized={...recognized,text:mixed.text,notes:[...recognized.notes,...mixed.notes],issues:[...recognized.issues,...second.issues,...(mixed.issues||[])],agreements:[...(recognized.agreements||[]),...(second.agreements||[]),...(mixed.agreements||[])]}
             }finally{alt.width=alt.height=1}
           }
           const pageNotes=[...(recognized.notes||[])]
           if(recognized.confidence!==null&&recognized.confidence<85)pageNotes.push('Reconnaissance optique incertaine sur cette photo : vérifiez particulièrement les caractères et les chiffres.')
           if(!vaccine&&/ant[ée]riorit[ée]|r[ée]sultats? ant[ée]rieurs?|historique des r[ée]sultats/i.test(recognized.text))pageNotes.push('Des résultats antérieurs sont mentionnés : vérifiez la colonne du prélèvement actuel.')
           notes.push(...pageNotes.map(note=>'Document '+(fileIndex+1)+' · '+note))
-          pages.push({file,page:1,total:1,text:recognized.text,method:'ocr',confidence:recognized.confidence,notes:pageNotes,issues:recognized.issues||[]})
+          pages.push({file,page:1,total:1,text:recognized.text,method:'ocr',confidence:recognized.confidence,notes:pageNotes,issues:recognized.issues||[],agreements:recognized.agreements||[]})
           results.push(recognized.text)
          }finally{c.width=c.height=1}
        }finally{URL.revokeObjectURL(url)}

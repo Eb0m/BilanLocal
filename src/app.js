@@ -460,7 +460,7 @@ async function process(files,{retry=false}={}){
        const i=sourcePages.findIndex(q=>q.file===p.file&&q.page===p.page)
        if(i<0){sourcePages.push(p);return sourcePages.length-1}
        const previous=sourcePages[i],scores=[previous.confidence,p.confidence].filter(Number.isFinite)
-       sourcePages[i]={...previous,notes:[...new Set([...previous.notes,...p.notes])],issues:[...(previous.issues||[]),...(p.issues||[])],confidence:scores.length?Math.min(...scores):null}
+       sourcePages[i]={...previous,notes:[...new Set([...previous.notes,...p.notes])],issues:[...(previous.issues||[]),...(p.issues||[])],agreements:[...(previous.agreements||[]),...(p.agreements||[])],confidence:scores.length?Math.min(...scores):null}
        return i
      })
      const incoming=compactAnalysisRows(attachSources(parsed.rows,result.pages,pageIds)),merged=mergeReread(state.rows,incoming)
@@ -540,8 +540,10 @@ const resultName=r=>match(r.name,r.unit)?.name||r.name||'Analyse à compléter'
 const fmtRef=s=>String(s||'').trim().replace(/^\((.*)\)$/,'$1').replace(/([0-9])\s*[-–—]\s*(?=[0-9])/g,'$1 – ')
 function rangeCell(r){
  const {low,high,status}=reference(r),value=Number(r.value.replace(',','.'))
+ const threshold=match(r.name,r.unit)?.group==='Sérologies et PCR'&&(low==null||high==null)
+ const label=threshold&&status==='Dans l’intervalle'?'Satisfait le seuil imprimé':status==='Sous la borne'?'↓ Sous la borne':status==='Au-dessus de la borne'?'↑ Au-dessus':status==='Dans l’intervalle'?'Dans l’intervalle':''
  const position=low!=null&&high>low&&Number.isFinite(value)&&status?Math.max(1,Math.min(99,20+(value-low)/(high-low)*60)):null
- return `<div class="lab-reference"><span>${esc(fmtRef(r.ref)||'—')}</span>${position==null?'':`<div class="lab-range ${status==='Dans l’intervalle'?'in-range':'out-range'}" style="--marker:${position.toFixed(2)}%" role="img" aria-label="${esc(status)}"><i></i><b></b></div>`}<small>${status==='Sous la borne'?'↓ Sous la borne':status==='Au-dessus de la borne'?'↑ Au-dessus':status==='Dans l’intervalle'?'Dans l’intervalle':''}</small></div>`
+ return `<div class="lab-reference"><span>${esc(fmtRef(r.ref)||'—')}</span>${position==null?'':`<div class="lab-range ${status==='Dans l’intervalle'?'in-range':'out-range'}" style="--marker:${position.toFixed(2)}%" role="img" aria-label="${esc(status)}"><i></i><b></b></div>`}<small>${esc(label)}</small></div>`
 }
 function labEditorContent(){
  if(!labEditor)return ''
@@ -557,6 +559,7 @@ function labEditorContent(){
    ${pendingSuggestion(r)?`<button data-action="lab-suggest" data-i="${j}" class="secondary suggestion-action">${icon('edit')}Proposition : ${esc(r.suggestion.value)}</button>`:''}
    ${input('ref','Référence (facultative)',r.ref,'Bornes du document uniquement')}
    ${original&&sourceIndex!=null?(i!=null&&flagsFor(original).length?'<div class="lab-flags">'+flagsFor(original).map(f=>'<span>'+esc(f)+'</span>').join('')+'</div>':'')+sourceLink(original,sourceIndex):''}
+   ${original?.labDetails?.length?`<details class="lab-raw"><summary>Informations du laboratoire</summary><p class="small">Transcription de l’original, sans interprétation automatique. Les indices et commentaires sont conservés dans le JSON ; Santé peut ne pas les afficher.</p>${original.labDetails.map(d=>`<p class="small">${esc(d.text)}</p>`).join('')}</details>`:''}
    ${original?.original?`<details class="lab-raw"><summary>Texte lu sur le document</summary>${original.autoCorrection?`<p class="small">Libellé corrigé automatiquement : ${esc(original.autoCorrection.from)} → ${esc(original.autoCorrection.value)}. Valeur et unité inchangées.</p>`:''}<p class="small">${esc(original.original)}</p></details>`:''}
    ${i!=null?`<button class="link danger lab-remove" data-action="lab-remove" data-i="${i}">${icon('trash')}Retirer cette mesure</button>`:''}
   </div>`
@@ -668,6 +671,7 @@ function saveLab({renderAfter=true,explicit=true}={}){
  const next=[...state.rows]
  drafts.forEach((r,j)=>{
   if(!equalLabFields(r,labEditor.baselines[j]))delete r.readingAcknowledged
+  if(analysisKey(r)!==analysisKey(labEditor.baselines[j]))delete r.labDetails
   if(!pendingSuggestion(r))delete r.suggestion
   if(r.autoCorrection&&r[r.autoCorrection.field]!==r.autoCorrection.value)delete r.autoCorrection
   r.manuallyEdited=true
@@ -825,8 +829,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.9.4 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.9.5 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.9.5 · Indices et interprétations du laboratoire, alertes liées à la lecture retenue. Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)

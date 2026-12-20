@@ -213,13 +213,12 @@ function startVaccines(){
  <button type="button" class="hint hint-button" data-action="${method==='file'?'ocrInfo':'privacy'}" aria-haspopup="dialog">${icon('shield')}<span>Vos vaccins restent sur cet appareil.</span></button>`
  const area=$('#method')
  if(method==='file'){
-  area.innerHTML=`<div class="drop" id="drop"><div class="stamp">${icon('upload')}</div><h2>Importez vos vaccins</h2><p>Carnet, certificat ou étiquette de vaccin</p><p class="small">PDF, JPG ou PNG · 35 Mo par fichier</p>${btn('browse','Choisir un fichier','main')}<input type="file" id="file" accept=".pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden><input type="file" id="camera-file" accept="image/*" capture="environment" hidden><button data-action="camera" class="link camera-action">${icon('camera')} Prendre une photo</button></div>`
+  area.innerHTML=`<div class="drop" id="drop"><div class="stamp">${icon('upload')}</div><h2>Importez vos vaccins</h2><p>Carnet, certificat ou étiquette de vaccin</p><p class="small">PDF, JPG ou PNG · 35 Mo par fichier</p>${btn('browse','Choisir un fichier','main')}<input type="file" id="file" accept=".pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden></div>`
   const drop=$('#drop')
   drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')}
   drop.ondragleave=()=>drop.classList.remove('over')
   drop.ondrop=e=>{e.preventDefault();process(e.dataTransfer.files)}
   $('#file').onchange=e=>process(e.target.files)
-  $('#camera-file').onchange=e=>process(e.target.files)
  }else if(method==='edit'){
   area.innerHTML=`<div class="stack"><div><h2>Saisir une vaccination</h2><p>Recopiez le nom et la date réelle de l’injection. Le reste est facultatif.</p></div>
   ${vaccinesCount()?'<div class="manual-progress"><strong>'+vaccinesCount()+' vaccination(s) ajoutée(s)</strong>'+btn('return','Vérifier mes vaccins','main','right')+'</div>':''}
@@ -463,13 +462,12 @@ function start(){
  <button type="button" class="hint hint-button" data-action="${method==='file'?'ocrInfo':'privacy'}" aria-haspopup="dialog" aria-label="Vos analyses restent sur cet appareil. En savoir plus.">${icon('shield')}<span>Vos analyses restent sur cet appareil.</span></button>`
  const area=$('#method')
  if(method==='file'){
-  area.innerHTML=`<div class="drop" id="drop"><div class="stamp">${icon('upload')}</div><h2>Importez votre bilan</h2><p>PDF, JPG ou PNG · 35 Mo par fichier</p>${btn('browse','Choisir un fichier','main')}<input type="file" id="file" accept=".pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden><input type="file" id="camera-file" accept="image/*" capture="environment" hidden><button data-action="camera" class="link camera-action">${icon('camera')} Prendre une photo</button></div>`
+  area.innerHTML=`<div class="drop" id="drop"><div class="stamp">${icon('upload')}</div><h2>Importez votre bilan</h2><p>PDF, JPG ou PNG · 35 Mo par fichier</p>${btn('browse','Choisir un fichier','main')}<input type="file" id="file" accept=".pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden></div>`
   const drop=$('#drop')
   drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')}
   drop.ondragleave=()=>drop.classList.remove('over')
   drop.ondrop=e=>{e.preventDefault();process(e.dataTransfer.files)}
   $('#file').onchange=e=>process(e.target.files)
-  $('#camera-file').onchange=e=>process(e.target.files)
  }else if(method==='edit'){
   manual(area)
  }else{
@@ -934,8 +932,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 2.0.1 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 2.0.1 · Apparence automatique, claire ou sombre et exemples de test fictifs. Version 2.0.0 · Ordre des catégories stable dans les deux modes de tri ; signature locale conservée. Version 1.9.7 · Navigation libre entre les lignes, vérification individuelle visible et tableau compact des vaccins. Version 1.9.6 · Progression globale de l’import, sans retour à zéro. Version 1.9.5 · Indices et interprétations du laboratoire, alertes liées à la lecture retenue. Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
+ about:()=>show('À propos',`<p>BilanLocal 2.0.2 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 2.0.2 · Un seul bouton d’import de fichier. Version 2.0.1 · Apparence automatique, claire ou sombre et exemples de test fictifs. Version 2.0.0 · Ordre des catégories stable dans les deux modes de tri ; signature locale conservée. Version 1.9.7 · Navigation libre entre les lignes, vérification individuelle visible et tableau compact des vaccins. Version 1.9.6 · Progression globale de l’import, sans retour à zéro. Version 1.9.5 · Indices et interprétations du laboratoire, alertes liées à la lecture retenue. Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -992,7 +990,6 @@ document.addEventListener('click',async e=>{
  case 'new':case 'newVax':dialog.close();reset(action==='newVax');break
  case 'paste':case 'edit':case 'file':method=action;render();break
  case 'browse':$('#file').click();break
- case 'camera':$('#camera-file').click();break
  case 'zoomSource':sourceModal(Number(b.closest('.source-viewer').dataset.sourceIndex));break
  case 'suggestion':{
   const row=state.rows[i];if(!row||!pendingSuggestion(row))break

@@ -5,9 +5,11 @@ import {verifiedIssuer} from './signing-config.js'
 import {createImportProgress} from './import-progress.js'
 import {attachSources,analysisFlags,acknowledgeAnalysis,canAcknowledgeAnalysis,analysisAcknowledged,analysisReviewSections,vaccineFlags,vaccineAcknowledged,canAcknowledgeVaccine,acknowledgeVaccine,analysisKey,mergeReread,mergeRepair} from './review.js'
 import {vaccines,matchVaccine,vnorm,blankShot,vaccineDate,parseVaccinations} from './vaccines.js'
+const appearance=window.__bilanAppearance
 const $=s=>document.querySelector(s),panel=$('#panel'),dialog=$('#modal')
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
 const paths={
+ theme:'M12 3a9 9 0 1 0 0 18V3Zm0 0a9 9 0 0 1 0 18',
  camera:'M3 7h4l2-3h6l2 3h4v13H3Zm9 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
  laboratory:'M9 3h6m-5 0v7l-6 8a2 2 0 0 0 1.6 3.2h12.8A2 2 0 0 0 20 18l-6-8V3M7 15h10m-5-2v.1m3 5v.1',
  vaccination:'M16 3l5 5M19 5l-4 4m-2-2 4 4-9 9H4v-4l9-9ZM4 20l-2 2M8 12l4 4m-1-7 4 4',
@@ -124,10 +126,10 @@ function welcome(){
  </div>
  <div class="start-help"><span>Première utilisation ?</span>${btn('help','Suivre le guide interactif','link','right')}</div>`
 }
-const guideState={topic:'analyses',mode:'file',step:1,value:'9,2',date:'',verified:false,simulated:false}
+const guideState={topic:'analyses',mode:'file',step:1,value:'8,7',date:'',verified:false,simulated:false}
 const guideModes=[['file','Scan IA locale'],['edit','Saisie manuelle'],['paste','Coller texte / IA']]
 function resetGuideExample(){
- guideState.value='9,2';guideState.date='';guideState.verified=false;guideState.simulated=false
+ guideState.value='8,7';guideState.date='';guideState.verified=false;guideState.simulated=false
 }
 const guideVaccine=()=>guideState.topic==='vaccins'
 function guideImport(){
@@ -135,8 +137,8 @@ function guideImport(){
  const text=v?'Choisissez une photo de votre carnet, une attestation ou une étiquette.':'Choisissez le PDF de votre bilan ou photographiez les pages du même prélèvement.'
  const modes={
  file:`<div class="guide-preview guide-drop"><span class="stamp">${icon('upload')}</span><strong>${v?'carnet-exemple.pdf':'bilan-exemple.pdf'}</strong><span class="small">PDF · exemple prêt à lire</span><span class="guide-preview-status">${icon('check')} Lecture locale</span></div><p>${text} La lecture optique est automatique.</p>`,
- edit:`<div class="guide-preview"><span class="small">${v?'Nom du vaccin':'Nom de l’analyse'}</span><div class="guide-field">${v?'Repevax':'Glycémie à jeun'}</div><span class="small">${v?'Date de vaccination':'Résultat · unité'}</span><div class="guide-field">${v?'14/02/2025':'0,92 g/L'}</div></div><p>Recherchez le nom, recopiez les informations du document puis ajoutez chaque ${v?'vaccination':'analyse'} avant de vérifier.</p>`,
- paste:`<div class="guide-preview guide-text-preview"><span class="small">Texte ou tableau obtenu</span><pre>${v?'Vaccin | Date de vaccination | Lot\nRepevax | 2025-02-14 | AB1234':'Analyse | Résultat | Unité\nGlycémie à jeun | 0,92 | g/L'}</pre></div><p>Copiez les consignes dans votre propre IA ou collez un tableau existant. Une IA en ligne recevrait votre document ; préférez une IA locale.</p>`
+ edit:`<div class="guide-preview"><span class="small">${v?'Nom du vaccin':'Nom de l’analyse'}</span><div class="guide-field">${v?'Repevax':'Glycémie à jeun'}</div><span class="small">${v?'Date de vaccination':'Résultat · unité'}</span><div class="guide-field">${v?'14/02/2025':'0,87 g/L'}</div></div><p>Recherchez le nom, recopiez les informations du document puis ajoutez chaque ${v?'vaccination':'analyse'} avant de vérifier.</p>`,
+ paste:`<div class="guide-preview guide-text-preview"><span class="small">Texte ou tableau obtenu</span><pre>${v?'Vaccin | Date de vaccination | Lot\nRepevax | 2025-02-14 | AB1234':'Analyse | Résultat | Unité\nGlycémie à jeun | 0,87 | g/L'}</pre></div><p>Copiez les consignes dans votre propre IA ou collez un tableau existant. Une IA en ligne recevrait votre document ; préférez une IA locale.</p>`
  }
  return `<div class="guide-step-content"><h2>Choisissez comment importer</h2><p>Essayez l’un des trois modes avec un exemple fictif.</p>
  <div class="tabs guide-tabs">${guideModes.map(([a,t])=>`<button data-action="guide-mode" data-mode="${a}" class="${mode===a?'active':''}" aria-pressed="${mode===a}">${icon(a)}<span>${t}</span></button>`).join('')}</div>
@@ -144,7 +146,7 @@ function guideImport(){
 }
 function guideVerify(){
  const v=guideVaccine()
- const sample=v?'<strong>Repevax</strong><span>Date de vaccination : 14/02/2025</span><span>Lot : AB1234</span>':'<strong>Glycémie à jeun</strong><span>Résultat : 0,92 g/L</span>'
+ const sample=v?'<strong>Repevax</strong><span>Date de vaccination : 14/02/2025</span><span>Lot : AB1234</span>':'<strong>Glycémie à jeun</strong><span>Résultat : 0,87 g/L</span>'
  const exercise=v?'<p>La date de vaccination n’a pas été reconnue. Recopiez-la depuis le document, jamais depuis une date de péremption.</p>':'<p>Dans cet exemple, une erreur s’est glissée dans la valeur. Corrigez le résultat à partir du document original.</p>'
  const field=v?`<label for="guide-date">Date de vaccination<input id="guide-date" type="date" value="${esc(guideState.date)}" max="${today()}"></label>`:`<label for="guide-value">Résultat (g/L)<input id="guide-value" type="text" inputmode="decimal" value="${esc(guideState.value)}" autocomplete="off"></label>`
  return `<div class="guide-step-content"><h2>Comparez les informations</h2><p>Le moteur peut mal lire des valeurs ou des dates. Faites le test.</p><div class="guide-comparison">
@@ -180,7 +182,7 @@ function guide(){
  </section>`
 }
 function guideValid(){
- return guideState.verified&&(guideVaccine()?guideState.date==='2025-02-14':/^(?:0[,.]92(?:0*)?)$/.test(guideState.value.trim()))
+ return guideState.verified&&(guideVaccine()?guideState.date==='2025-02-14':/^(?:0[,.]87(?:0*)?)$/.test(guideState.value.trim()))
 }
 function guideStep(next){
  guideState.step=Math.max(1,Math.min(3,next));render(true)
@@ -188,7 +190,7 @@ function guideStep(next){
 }
 function guideNext(){
  if(guideState.step===2&&!guideValid()){
-  $('#guide-error').textContent=guideVaccine()&&guideState.date!=='2025-02-14'?'Recopiez le 14/02/2025 indiqué sur le document.':!guideVaccine()&&!/^(?:0[,.]92(?:0*)?)$/.test(guideState.value.trim())?'Le résultat du document est 0,92 g/L. Corrigez la valeur.':'Cochez la case après avoir vérifié l’exemple.'
+  $('#guide-error').textContent=guideVaccine()&&guideState.date!=='2025-02-14'?'Recopiez le 14/02/2025 indiqué sur le document.':!guideVaccine()&&!/^(?:0[,.]87(?:0*)?)$/.test(guideState.value.trim())?'Le résultat du document est 0,87 g/L. Corrigez la valeur.':'Cochez la case après avoir vérifié l’exemple.'
   return
  }
  guideStep(guideState.step+1)
@@ -474,7 +476,7 @@ function start(){
   area.innerHTML=`<div class="stack"><div><h2>Importer le texte d’un bilan</h2><p>Collez un tableau existant ou la réponse de votre propre IA. BilanLocal transforme ce texte en analyses, localement.</p></div>
   <div class="ai-guide"><div class="line"><strong>Vous utilisez une autre IA ?</strong>${btn('copy','Copier les consignes','secondary','paste')}</div><ol><li>Ouvrez votre IA locale (ex. modèle vision dans Ollama).</li><li>Joignez le bilan à cette IA avec les consignes copiées.</li><li>Collez sa réponse ci-dessous.</li></ol><p class="small">Aucune connexion automatique à une IA externe. Une IA en ligne recevrait votre document.</p></div>
   <div class="line"><label for="raw">Texte ou tableau obtenu</label>${btn('clipboard','Coller le texte','link','paste')}</div>
-  <textarea id="raw" aria-label="Texte du bilan" autocomplete="off" spellcheck="false" placeholder="Analyse | Résultat | Unité | Référence&#10;Glycémie à jeun | 0,92 | g/L | 0,70 - 1,10">${esc(raw)}</textarea>
+  <textarea id="raw" aria-label="Texte du bilan" autocomplete="off" spellcheck="false" placeholder="Analyse | Résultat | Unité | Référence&#10;Glycémie à jeun | 0,87 | g/L | 0,70 - 1,10">${esc(raw)}</textarea>
   ${demo&&!state.rows.length?'<p class="warn">Exemple fictif. Pour utiliser votre propre bilan, videz ce texte avant de coller vos résultats.</p>':''}<p class="small">Formats acceptés : tableau Markdown, tabulations, points-virgules ou lignes reconnues. Les quatre colonnes sont le nom, le résultat, l’unité et les références.</p>
   <div class="line">${!state.rows.length?btn('sample','Voir un exemple fictif','link'):''}${btn('clear-text','Vider le texte','link','trash')}${btn('parse','Importer les résultats','main','right')}</div></div>`
   $('#raw').oninput=e=>{raw=e.target.value}
@@ -490,7 +492,7 @@ function manual(area){
  <div id="pick" class="pick"></div>${btn('manual-custom','Mon analyse ne figure pas dans la liste','link','plus')}</div>`:
  `<div class="entry-card stack"><div class="line"><div><span class="small">Analyse sélectionnée</span><h3>${esc(chosen?.name||'Autre analyse')}</h3>${chosen?`<span class="small">${esc(chosen.group)}</span>`:''}</div>${btn('manual-change','Changer','link','edit')}</div>
  ${!chosen?`<label>Nom exact de l’analyse<input id="entry-name" data-entry="name" value="${esc(entry.name)}" placeholder="Nom indiqué sur le bilan" autocomplete="off"></label>`:''}
- <div class="grid"><label>Résultat<input id="entry-value" data-entry="value" value="${esc(entry.value)}" placeholder="Ex. 0,92 ou Négatif" autocomplete="off" spellcheck="false"></label>
+ <div class="grid"><label>Résultat<input id="entry-value" data-entry="value" value="${esc(entry.value)}" placeholder="Ex. 0,87 ou Négatif" autocomplete="off" spellcheck="false"></label>
  <label>Unité ${chosen?`<select id="entry-unit" data-entry="unit"><option value="">Choisir l’unité du bilan</option>${chosen.units.map(u=>opt(u,u==='—'?'Sans unité (qualitatif)':u,entry.unit)).join('')}</select>`:`<input id="entry-unit" data-entry="unit" value="${esc(entry.unit)}" placeholder="Ex. g/L ou —" autocomplete="off">`}</label></div>
  <label>Valeurs de référence (facultatif)<input data-entry="ref" value="${esc(entry.ref)}" placeholder="Ex. 0,70 - 1,10" autocomplete="off"></label>
  <div class="actions">${btn('manual-add','Ajouter cette analyse','main','plus')}</div></div>`}
@@ -920,6 +922,7 @@ async function download(shc){
 }
 const promptText='Transcris uniquement les résultats de ce compte rendu, sans interprétation. Commence par « Date de prélèvement : AAAA-MM-JJ » (date réelle du bilan). Puis fournis un tableau Markdown à 4 colonnes : Analyse | Résultat | Unité | Valeurs de référence. Une analyse par ligne. Pour les neutrophiles, éosinophiles, basophiles, lymphocytes et monocytes, retranscris uniquement la concentration absolue imprimée (souvent après « soit »), avec son unité et son intervalle ; ne calcule rien à partir du pourcentage. Les analyses intrinsèquement exprimées en pourcentage, comme l’hématocrite, doivent rester en %. Reproduis exactement les noms, résultats, décimales, signes et unités du document, sans conversion. Pour un résultat qualitatif, écris — dans la colonne unité. Laisse la référence vide si absente. Ne mélange pas les résultats antérieurs. Ne retranscris aucune identité et n’invente aucune valeur. Signale les éléments illisibles à part. Ne mets pas le tableau dans un bloc de code.'
 const info={
+ appearance:()=>show('Apparence',`<fieldset class="theme-options"><legend class="small">Choisissez le thème de BilanLocal</legend>${[['system','Automatique','Suit les réglages de votre appareil'],['light','Clair','Toujours en mode clair'],['dark','Sombre','Toujours en mode sombre']].map(([value,label,detail])=>`<label class="theme-option"><input type="radio" name="appearance" value="${value}" ${appearance.preference===value?'checked':''}><span><strong>${label}</strong><small>${detail}</small></span></label>`).join('')}</fieldset>${btn('close','Terminé','main')}`),
  ocrInfo:()=>show(state.vax?'Vos vaccins restent sur cet appareil':'Vos analyses restent sur cet appareil',`<div class="good">${icon('shield')}Tesseract.js 6.0.1 · Reconnaissance optique locale</div><p>Le moteur et son modèle sont intégrés à BilanLocal. Aucun fichier ni résultat n’est envoyé à un serveur d’IA pendant la lecture. Aucun compte n’est nécessaire.</p><h3>Quelle IA lit le document ?</h3><p>Tesseract utilise un réseau neuronal LSTM entraîné à reconnaître les caractères. Le modèle français est inclus dans BilanLocal et s’exécute dans votre navigateur, sans ChatGPT, Ollama ou API distante.</p><h3>Et les PDF ?</h3><p>Pour les bilans, PDF.js récupère le texte de chaque page et Tesseract analyse aussi son rendu visuel en haute résolution. Cette double lecture est automatique. Le rendu peut être privilégié si le texte intégré est incomplet ou si le PDF contient une image. Si les valeurs diffèrent, comparez les deux lectures au document original. Pour les vaccins, la lecture optique est déclenchée si le texte est incomplet. Si la lecture est incomplète, différentes segmentations des lignes et colonnes ainsi qu’une relecture ciblée sont utilisées. Les divergences sont signalées. Pour les analyses, vous pouvez relire le document depuis l’écran de vérification. BilanLocal associe ensuite les informations à son catalogue avec des règles locales. Pour les vaccins, seules les dates explicitement identifiées comme dates de vaccination sont reprises. Les étiquettes et dates incertaines doivent être complétées manuellement.</p><h3>Ce que le moteur ne fait pas</h3><p>Il n’interprète pas vos résultats médicaux et peut mal lire certains caractères, unités ou colonnes. Vérifiez le bilan avant l’ajout. La lecture est gratuite et fonctionne hors ligne une fois la page chargée.</p>`),
 
  privacy:()=>show('Traitement local',`<div class="good">${icon('shield')}Lecture, vérification et création des fichiers sur cet appareil.</div>
@@ -931,8 +934,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 2.0.0 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 2.0.0 · Ordre des catégories stable dans les deux modes de tri ; signature locale conservée. Version 1.9.7 · Navigation libre entre les lignes, vérification individuelle visible et tableau compact des vaccins. Version 1.9.6 · Progression globale de l’import, sans retour à zéro. Version 1.9.5 · Indices et interprétations du laboratoire, alertes liées à la lecture retenue. Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
+ about:()=>show('À propos',`<p>BilanLocal 2.0.1 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 2.0.1 · Apparence automatique, claire ou sombre et exemples de test fictifs. Version 2.0.0 · Ordre des catégories stable dans les deux modes de tri ; signature locale conservée. Version 1.9.7 · Navigation libre entre les lignes, vérification individuelle visible et tableau compact des vaccins. Version 1.9.6 · Progression globale de l’import, sans retour à zéro. Version 1.9.5 · Indices et interprétations du laboratoire, alertes liées à la lecture retenue. Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -941,6 +944,7 @@ function confirmReset(v=false){
  if(!hasData()){reset(v);return}
  show('Effacer le brouillon ?',`<p>Cette action supprime les informations en cours et leur éventuelle sauvegarde locale. Vos téléchargements restent intacts.</p><div class="actions">${btn('close','Annuler','secondary')}${btn(v?'newVax':'new','Effacer et continuer','main')}</div>`)
 }
+dialog.addEventListener('change',e=>{if(e.target.name==='appearance'&&e.target.checked)appearance.set(e.target.value)})
 $('#page').addEventListener('input',e=>{
  const id=e.target.id
  if(id==='guide-value'){guideState.value=e.target.value;guideState.verified=false;guideState.simulated=false}
@@ -1008,7 +1012,7 @@ document.addEventListener('click',async e=>{
  case 'copy':try{await navigator.clipboard.writeText(state.vax?vaccinePrompt:promptText);b.textContent='Consignes copiées ✓'}catch{info.prompt();$('#prompt').select()}break
  case 'clipboard':try{const t=await navigator.clipboard.readText();if(t.trim()){raw=t;if(!state.rows.length&&!vaccinesCount())demo=false;render();$('#raw').focus()}else alertUser('Le presse-papiers est vide. Copiez le texte de votre bilan ou utilisez un appui long pour le coller.')}catch{$('#raw').focus();notice('Collez votre texte dans le champ (appui long sur téléphone).')}break
  case 'clear-text':raw='';if(!state.rows.length&&!vaccinesCount())demo=false;render();break
- case 'sample':if(state.vax){raw='| Vaccin | Date de vaccination | Lot | Dose/rappel | Professionnel |\n| --- | --- | --- | --- | --- |\n| Repevax | 2025-02-10 | AB1234 | Rappel | |\n| Vaxigrip | 2025-10-15 | EF5678 | | |';demo=true;render();break}raw='Date de prélèvement : 2025-02-10\n| Analyse | Résultat | Unité | Référence |\n| --- | --- | --- | --- |\n| Glycémie à jeun | 0,92 | g/L | 0,70 - 1,10 |\n| Hémoglobine | 14,1 | g/dL | 12 - 16 |\n| CRP | <1 | mg/L | <5 |';demo=true;render();notice('Exemple fictif chargé. Touchez Importer les résultats pour essayer.',true);break
+ case 'sample':if(state.vax){raw='| Vaccin | Date de vaccination | Lot | Dose/rappel | Professionnel |\n| --- | --- | --- | --- | --- |\n| Repevax | 2025-02-10 | AB1234 | Rappel | |\n| Vaxigrip | 2025-10-15 | EF5678 | | |';demo=true;render();break}raw='Date de prélèvement : 2025-02-10\n| Analyse | Résultat | Unité | Référence |\n| --- | --- | --- | --- |\n| Glycémie à jeun | 0,87 | g/L | 0,70 - 1,10 |\n| Hémoglobine | 14,1 | g/dL | 12 - 16 |\n| CRP | <1 | mg/L | <5 |';demo=true;render();notice('Exemple fictif chargé. Touchez Importer les résultats pour essayer.',true);break
  case 'repair':{
   const result=parse(repairText,{contextRows:state.rows})
   if(result.conflict||result.date&&state.date&&state.date!==result.date)return alertUser('Vérifiez les dates de prélèvement.')

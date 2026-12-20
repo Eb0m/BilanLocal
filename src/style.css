@@ -505,3 +505,72 @@ label.validation-error{padding:7px}
 .signature-option span{display:grid;gap:2px;min-width:0}
 .signature-option small{font-weight:400;line-height:1.35}
 .signature-option.unavailable{opacity:.6;cursor:not-allowed}
+
+/* Appearance: the same layout, an independent local preference and native controls. */
+:root{color-scheme:light}
+.header-controls{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.appearance-button{width:44px;height:44px;padding:8px;color:var(--muted);border:1px solid var(--edge)}
+.theme-options{display:grid;gap:8px;padding:0;border:0;margin:0;min-width:0}
+.theme-options legend{margin-bottom:8px}
+.theme-option{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--edge);border-radius:12px;cursor:pointer}
+.theme-option:has(input:checked){background:var(--ice);border-color:var(--blue)}
+.theme-option input[type=radio]{appearance:auto;width:20px;height:20px;min-height:20px;flex:none;margin:0;padding:0;accent-color:var(--blue)}
+.theme-option span{display:grid;gap:3px;min-width:0}
+.theme-option small{font-weight:400;line-height:1.35}
+@media(max-width:365px){.header-controls{gap:4px}.appearance-button{width:40px;padding:7px}.brand{padding-inline:3px}.badge{gap:3px}}
+
+:root[data-theme=dark]{
+ color-scheme:dark;--ink:#e7edf7;--blue:#8eb4ff;--green:#73d9b8;--muted:#a9b8cf;--edge:#35445d;--ice:#24334c;
+ --night-page:#0c111b;--night-surface:#151f2e;--night-subtle:#1b283b;--night-field:#111a29;
+ --night-primary:#315bc7;--night-primary-hover:#3c69d8;--night-good:#173b35;--night-good-edge:#32695c;
+ --night-warn:#382b1b;--night-warn-ink:#ffd18b;--night-warn-edge:#a47738;
+ --night-error:#3e222d;--night-error-ink:#ffb5c3;--night-error-edge:#b85f74;
+ background:var(--night-page);
+}
+:root[data-theme=dark] body{background:radial-gradient(ellipse at 70% 8%,#14243e,transparent 58%)}
+:root[data-theme=dark] header{background:#121c2bea}
+:root[data-theme=dark] :is(button,.btn):hover{background:var(--ice);color:var(--blue)}
+:root[data-theme=dark] :is(.panel,dialog,.module-card,.home-guide,.guide-block,.guide-cases>div,.guide-faq details,.lab-results,.lab-raw,.signature-option){background:var(--night-surface);box-shadow:none}
+:root[data-theme=dark] :is(.tabs,.steps b,.guide-stepper b,.attention-bar,.lab-table-head,.guide-original){background:var(--night-subtle);color:var(--muted)}
+:root[data-theme=dark] :is(.tabs .active,.secondary,input,textarea,select,.guide-field,.guide-text-preview pre){background:var(--night-field);border-color:#455570;color:var(--ink)}
+:root[data-theme=dark] :is(.tabs .active,.secondary){color:var(--blue)}
+:root[data-theme=dark] :is(.main,.btn,.steps .active b,.guide-stepper .active b){background:var(--night-primary);color:#fff}
+:root[data-theme=dark] :is(.main,.btn):hover{background:var(--night-primary-hover);color:#fff}
+:root[data-theme=dark] :is(.steps hr,.guide-stepper hr){border-color:var(--edge)}
+:root[data-theme=dark] :is(.drop,.health-box,.entry-card,.ai-guide,.guide-methods>div,.guide-preview,.source-panel,.lab-editor){background:var(--night-subtle);border-color:var(--edge)}
+:root[data-theme=dark] :is(.drop,.guide-drop){border-color:#6e91cc}
+:root[data-theme=dark] :is(.drop.over,.stamp,.module-icon,.guide-num,.review-summary,.guide-demo-note){background:var(--ice);color:var(--blue);border-color:var(--edge)}
+:root[data-theme=dark] :is(.guide-demo-note,.guide-preview .small){color:var(--muted)}
+:root[data-theme=dark] :is(.badge,.good,.pick .chosen,.count-tag,.manual-progress,.vax-module .module-icon,.home-tip,.tip-icon,.completion-status.complete){background:var(--night-good);color:var(--green);border-color:var(--night-good-edge)}
+:root[data-theme=dark] .badge:hover{background:#214a41;color:var(--green)}
+:root[data-theme=dark] :is(.warn,.guide-error,.review-flag,.lab-flags span,.lab-alert,.completion-status){background:var(--night-warn);color:var(--night-warn-ink)}
+:root[data-theme=dark] :is(.needs-attention,.lab-alert,.lab-attention .lab-description){border-color:var(--night-warn-edge)}
+:root[data-theme=dark] :is(.lab-alert p,.lab-status,.vax-results .lab-value small.lab-status){color:var(--night-warn-ink)}
+:root[data-theme=dark] .lab-status.lab-muted{color:var(--muted)}
+:root[data-theme=dark] .lab-status.lab-checked{color:var(--green)}
+:root[data-theme=dark] :is(.danger,.field-problem){color:var(--night-error-ink)}
+:root[data-theme=dark] .validation-error{background:var(--night-error)!important;box-shadow:0 0 0 2px var(--night-error-edge)}
+:root[data-theme=dark] .validation-error input[aria-invalid=true]{background:var(--night-field);border-color:var(--night-error-edge)}
+:root[data-theme=dark] :is(.health-symbol,.transfer-heart){background:var(--night-error);color:#ff93b1}
+:root[data-theme=dark] .module-card:hover{background:var(--night-subtle);color:var(--ink);border-color:#7398da}
+:root[data-theme=dark] .launch-hero{background:radial-gradient(ellipse at 92% 10%,#244c96 0%,transparent 55%),linear-gradient(135deg,#13243e,#17345f);box-shadow:none}
+:root[data-theme=dark] :is(.transfer-paper,.transfer-card){background:var(--night-surface);color:var(--ink);border:1px solid var(--edge)}
+:root[data-theme=dark] :is(.transfer-paper small,.transfer-samples){color:var(--muted)}
+:root[data-theme=dark] .transfer-samples span{border-color:var(--edge)}
+:root[data-theme=dark] :is(.transfer-paper-icon,.transfer-ready){background:var(--ice);color:var(--blue)}
+:root[data-theme=dark] .paper-lines i{background:#536782}
+:root[data-theme=dark] .transfer-samples .ico{color:var(--green)}
+:root[data-theme=dark] .lab-category>h3{background:var(--ice);color:#c1d6ff}
+:root[data-theme=dark] .lab-edit-button{color:var(--blue)}
+:root[data-theme=dark] .lab-range::before{background:#495b75}
+:root[data-theme=dark] .lab-range i{background:#326b5a}
+:root[data-theme=dark] .lab-range b{background:#73d9b8;border-color:#151f2e;box-shadow:0 0 0 1px #73d9b8}
+:root[data-theme=dark] .lab-range.out-range b{background:#ffc171;box-shadow:0 0 0 1px #ffc171}
+:root[data-theme=dark] .signature-option:has(input:checked){background:var(--ice);border-color:var(--blue)}
+:root[data-theme=dark] dialog::backdrop{background:#000b}
+/* An original page is a source of evidence: no inversion, filter or recoloring. */
+:root[data-theme=dark] .source-frame{background:var(--night-field)}
+:root[data-theme=dark] .source-frame img{background:white}
+/* Keep the existing illustration legible against a subdued backdrop. */
+:root[data-theme=dark] .art ellipse{fill:#263a58}
+:root[data-theme=dark] .vax-results .lab-value small.lab-checked{color:var(--green)}

@@ -72,3 +72,35 @@ test('Explicit acknowledgement clears only OCR warnings for the same result and 
  assert.equal(acknowledgeAnalysis(r,[r,duplicate],pages),false)
  assert.equal(acknowledgeAnalysis({...r,unit:'??'},[],pages),false)
 })
+
+import {analysisAcknowledged,acknowledgeVaccine,canAcknowledgeVaccine,vaccineAcknowledged} from '../src/review.js'
+test('La confirmation affichée exige une lecture signalée, vérifiée et inchangée',()=>{
+ const r=parse('Hémoglobine 12,7 g/dL (11-16)').rows[0]
+ assert.equal(analysisAcknowledged(r,[r],[]),false)
+ assert.equal(acknowledgeAnalysis(r,[r],[]),false)
+ r.reviewWarnings=['Lecture à comparer']
+ assert.equal(analysisAcknowledged(r,[r],[]),false)
+ assert.equal(acknowledgeAnalysis(r,[r],[]),true)
+ assert.equal(analysisAcknowledged(r,[r],[]),true)
+ assert.equal(analysisAcknowledged({...r,value:'13,1'},[r],[]),false)
+ assert.equal(analysisAcknowledged(r,[r,{...r}],[]),false)
+})
+test('Vaccins : seules les incertitudes de lecture sont acquittables, pas les champs manquants',()=>{
+ const r={name:'Repevax',date:'2025-02-14',lot:'AB1234',dose:'',provider:'',reviewWarnings:['Lecture à comparer']}
+ const args=[[r],[],'2026-12-20','1993-01-01']
+ assert.equal(canAcknowledgeVaccine(r,...args),true)
+ assert.equal(vaccineAcknowledged(r,...args),false)
+ assert.equal(acknowledgeVaccine(r,...args),true)
+ assert.equal(vaccineAcknowledged(r,...args),true)
+ assert.deepEqual(vaccineFlags(r,...args),[])
+ const changed={...r,lot:'XY9876'}
+ assert.equal(vaccineAcknowledged(changed,[changed],[],'2026-12-20'),false)
+ for(const bad of [{...r,date:''},{...r,date:'2027-01-01'},{...r,date:'2025-02-30'},{...r,name:'Inconnu'}]){
+  assert.equal(acknowledgeVaccine(bad,[bad],[],'2026-12-20'),false)
+  assert.ok(vaccineFlags(bad,[bad],[],'2026-12-20').length)
+ }
+ assert.equal(acknowledgeVaccine(r,[r,{...r}],[],'2026-12-20'),false)
+ const normal={...r,reviewWarnings:[]}
+ assert.deepEqual(vaccineFlags(normal,[normal],[],'2026-12-20'),[])
+ assert.equal(vaccineAcknowledged(normal,[normal],[],'2026-12-20'),false)
+})

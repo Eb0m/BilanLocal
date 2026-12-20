@@ -17,7 +17,7 @@ test('Transcription française et date',()=>{
  assert.equal(rows.length,4)
  assert.deepEqual(skipped,['Donnée illisible'])
  assert.equal(reference(rows[0]).status,'Dans l’intervalle')
- assert.equal(reference(rows[1]).status,undefined)
+ assert.equal(reference(rows[1]).status,'Dans l’intervalle')
  assert.equal(reference(rows[3]).high,16)
  assert.equal(isValid('1,2.4'),false)
  assert.equal(isValid('Non détecté'),true)
@@ -41,7 +41,7 @@ test('Ressources FHIR et carte personnelle',async()=>{
  assert.equal(entries.length,5)
  assert.equal(entries[1].resource.valueQuantity.value,.92)
  assert.equal(entries[2].resource.valueQuantity.comparator,'<')
- assert.equal(entries[3].resource.valueString,'Négatif')
+ assert.equal(entries[3].resource.valueCodeableConcept.text,'Négatif')
  assert.equal(entries[4].resource.code.coding[0].code,'718-7')
  const jws=signed.verifiableCredential[0]
  const url=new URL(healthLink(jws))
@@ -64,10 +64,11 @@ test('La carte Santé conserve les seules lignes codées et distingue le JSON co
  const p={given:'Alice',family:'Test',birth:'1990-01-01'}
  assert.ok(hasHealthIdentity(p))
  assert.equal(hasHealthIdentity({name:'Alice Test'}),false)
- const full=bundle({...state,person:p})
- const health=bundle({...state,person:p},{health:true})
- assert.equal(full.entry.length,5)
- assert.equal(health.entry.length,4)
+ const uncoded={name:'Analyse sans code',value:'5',unit:'g/L',ref:''}
+ const full=bundle({...state,rows:[...rows,uncoded],person:p})
+ const health=bundle({...state,rows:[...rows,uncoded],person:p},{health:true})
+ assert.equal(full.entry.length,6)
+ assert.equal(health.entry.length,5)
  assert.ok(health.entry.slice(1).every(e=>e.resource.code.coding?.length&&!e.resource.note))
 })
 

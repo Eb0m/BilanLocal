@@ -21,7 +21,7 @@ Depuis la version 1.2, trois parcours sont distingués : **Scan IA locale** (Tes
 ```text
 Date de prélèvement : 2025-02-10
 Analyse ; Résultat ; Unité ; Référence
-Glycémie à jeun ; 0,92 ; g/L ; 0,70 - 1,10
+Glycémie à jeun ; 0,87 ; g/L ; 0,70 - 1,10
 CRP ; <1 ; mg/L ; <5
 ```
 
@@ -91,22 +91,7 @@ Prise en charge des abréviations ponctuées (V.G.M., T.C.M.H., C.C.M.H., I.D.R.
 - Sur certains tableaux à bordures, une deuxième lecture utilise une copie raster temporaire dont les longs traits de grille ont été retirés. L'original reste intact. Les chiffres divergents entre deux lectures, ou très éloignés de la référence imprimée, restent à saisir depuis l'original. Ce filtre de prudence peut aussi écarter des valeurs réellement très éloignées.
 - Les exemples publics comprennent des formats non pris en charge en totalité, notamment des tableaux de prélèvements successifs, des scans annotés, des sérologies sans unité et des rapports anglophones complexes. La reconnaissance n'est pas une validation médicale et n'est pas exhaustive. L'import dans Santé exige toujours une vérification par l'utilisateur. Aucune donnée des utilisateurs n'a été incluse dans les tests versionnés.
 
-Sources du banc d'essai public : [Cofrac, SH GTA 01, p. 94](https://tools.cofrac.fr/documentation/SH-GTA-01), [ProBioQual, cas 24AR04](https://static.probioqual.com/pdf/Doc/24AR04%20cas%20clinique.pdf), [Agence du numérique en santé, p. 42–43](https://esante.gouv.fr/sites/default/files/import/d7/documents/inline/label_e-sante_mcs_v2_atelier_formation_interoperabilite_vsm_et_cr_de_biologie_medicale_0.pdf), [CH de Troyes, p. 6](https://www.ch-troyes.fr/biologie-medicale/Documentation%20Site%20Infirmier/Nutrition/090604-CR-CLAN.pdf), [CHUM, p. 8](https://www.chumontreal.qc.ca/sites/default/files/2022-10/05_Format_de_rapport_D1_2_1_5_SLM_GUI_002_description_des%20comptes_rendus_format%20de%20rapport_U_v1_0.pdf), [Santé publique France, p. 66](https://www.santepubliquefrance.fr/sites/default/files/rdd/document/31641_inv10117.pdf), [Quest, exemple, p. 2](https://www.questdiagnostics.com/content/dam/corporate/unrestricted/documents/other/drpws_sample_report/DRPwS_sample_report.pdf). Les exemples publics sont téléchargés pour des tests locaux et non redistribués dans ce dépôt.
-
-### Mesure du banc d'essai (version 1.8.2)
-
-Import réel dans Chromium, viewport mobile, réseau désactivé après chargement de l'application ; extraction des champs de l'écran de vérification. Pour huit pages publiques, chaque page a été importée en PDF conservant le contenu original puis en PNG rasterisé. Le sous-ensemble quantitatif mesuré contient 21 résultats actuels correspondant au catalogue (les deux présentations ANS du même exemple sont des mises en page distinctes). Les comptes rendus de prélèvements successifs et de liquide pleural, non adaptés à l'import d'un prélèvement sanguin unique, sont des tests de non-import séparés. Les sérologies non codées et résultats sans unité documentée ne font pas partie du dénominateur.
-
-| Exemple | Résultats cibles | PDF exacts | PNG exacts |
-|---|---:|---:|---:|
-| Cofrac | 2 | 2 | 2 |
-| ProBioQual | 8 | 8 | 6 |
-| ANS, deux présentations | 2 | 1 | 1 |
-| CHUM, planche annotée | 1 | 0 | 0 |
-| Quest | 8 | 8 | 2 |
-| **Total** | **21** | **19** | **11** |
-
-Sur cet échantillon ciblé : 90,5 % des résultats attendus retrouvés exactement en PDF, 52,4 % en image. Les lignes codées retenues dans ce tableau ont été comparées aux valeurs imprimées ; les résultats manquants ou à confirmer restent des omissions, et le document n'a pas été ajouté à Apple Santé. Ce n'est pas un taux de fiabilité général. Deux PDF anglophones complets supplémentaires, [House of Diagnostics](https://images.hod.care/web/sample-report/PK0126.pdf) (6 pages) et [Evexia/Labcorp](https://www.canyonhealth.com/wp-content/uploads/2022/12/731-evexia-comprehensive-bio-screen-panel-sample-report.pdf) (5 pages), ont servi à explorer la couverture des hormones, lipides, vitamines et numérations ; ils restent partiellement reconnus et ne sont pas inclus dans le taux ci-dessus. Il faut étendre le banc d'essai à d'autres documents et formats avant de prétendre à une couverture exhaustive.
+Les documents d'essai ne sont pas redistribués. Les anciens résultats du banc d’essai, limités à un petit échantillon de documents, ne démontrent pas un taux de fiabilité général. Les tests de non-régression versionnés utilisent des exemples synthétiques.
 
 ## Version 1.8.3 — robustesse des lectures optiques et reprise
 
@@ -141,7 +126,7 @@ La relecture est disponible pour les photos comme pour les PDF. Le bouton de rep
 - Les grandes bandes noires uniformes de part et d’autre d’une capture sont détectées sur une miniature, avec une marge de sécurité. Seul le raster de travail est recadré ; le document original reste intact. Le texte utile est lu en haute résolution et, si nécessaire, comparé avec une autre taille de raster. Toute discordance sur un résultat reste visible.
 - Reconnaissance de libellés explicites supplémentaires en biochimie et de l’unité du DFG CKD-EPI écrite avec `m2`. Si l’OCR endommage le symbole micro d’une créatinine, une seconde valeur massique explicitement imprimée sur la ligne de méthode contiguë peut être reprise, avec avertissement. Aucune valeur n’est calculée.
 - « Enregistrer et vérifier » permet de confirmer une transcription signalée après comparaison avec l’original. Seule la confirmation explicite retire les alertes de lecture liées aux champs vérifiés ; les problèmes structurels (correspondance Santé absente, valeur invalide, doublon) subsistent. Toute nouvelle divergence ou modification invalide la confirmation précédente. La vérification globale reste nécessaire avant la préparation de la carte. La navigation automatique entre lignes ne vaut pas confirmation.
-- 57 tests automatisés réussis. En navigateur mobile simulé, hors ligne, sur trois documents de test (deux fictifs et une recomposition des deux mesures d’un exemple public [Cofrac, SH GTA 01, p. 94](https://tools.cofrac.fr/documentation/SH-GTA-01)), les 16 valeurs attendues en PDF ont été retrouvées ; 13 sur 16 dans les versions PNG. Aucun taux général ne peut être extrapolé de ce petit échantillon. La lecture des captures peut omettre des mesures. Les sérologies sans code correspondant ne sont pas incluses. Une comparaison du bilan complet avec l’original reste indispensable. Aucun document médical personnel n’est inclus dans le dépôt. La validation effective sur un iPhone et la couverture de formats supplémentaires restent à faire.
+- 57 tests automatisés réussis. En navigateur mobile simulé, hors ligne, sur trois documents de test (deux fictifs et un exemple public), les 16 valeurs attendues en PDF ont été retrouvées ; 13 sur 16 dans les versions PNG. Aucun taux général ne peut être extrapolé de ce petit échantillon. La lecture des captures peut omettre des mesures. Les sérologies sans code correspondant ne sont pas incluses. Une comparaison du bilan complet avec l’original reste indispensable. Aucun document médical personnel n’est inclus dans le dépôt. La validation effective sur un iPhone et la couverture de formats supplémentaires restent à faire.
 
 ## Version 1.9.4 — sérologies, références et vérification guidée
 
@@ -178,3 +163,9 @@ La relecture est disponible pour les photos comme pour les PDF. Le bouton de rep
 - Le code préparatoire est conservé pour une version ultérieure. Le choix de signature ne sera affiché que lorsque `src/signing-config.js` contient l’URL d’un émetteur opérationnel. La signature hors ligne sera le mode par défaut. L’utilisateur devra choisir l’option en ligne explicitement pour chaque préparation. Aucun basculement silencieux en cas d’échec.
 - Le navigateur prépare entièrement la carte, télécharge la clé publique de l'émetteur (`GET /.well-known/jwks.json`), puis transmet uniquement `{digest,kid}` (`POST /sign` HTTPS, corps JSON). Digest : SHA-256 du JWS à signer, encodé en base64url sans remplissage. Le signataire retourne `{signature,kid}` ; signature ECDSA ES256 du **digest**, sans le hacher une seconde fois, au format JOSE R||S (64 octets). Le navigateur vérifie la signature avec la clé publique avant de permettre l'export. Le service ne reçoit pas les documents, résultats ni identité ; il reçoit les métadonnées réseau habituelles, dont l'adresse IP.
 - Le service doit conserver une clé privée durable et protégée, publier seulement la clé publique P-256 (alg ES256, use sig, kid empreinte JWK RFC 7638), limiter les abus et ne jamais journaliser les corps des requêtes. Préserver les anciennes clés publiques en cas de rotation. Ne pas utiliser un émetteur tiers sans autorisation. L'émetteur atteste uniquement l'intégrité de la carte personnelle, pas son exactitude médicale : Apple Santé décide de la vérification et de l'affichage du badge vert. Aucun service en production ni test Apple Santé n'a encore été réalisé pour ce parcours.
+
+## Version 2.0.1 — apparence et confidentialité
+
+- Le thème suit automatiquement l’apparence du système. Le bouton Apparence dans l’en-tête permet de choisir Automatique, Clair ou Sombre. Seule cette préférence visuelle est mémorisée séparément ; aucune donnée de santé n’est nécessaire. Les documents originaux ne sont ni inversés ni recolorés.
+- Le dépôt ne doit contenir que le code, les ressources graphiques de l’application et des exemples synthétiques créés spécifiquement pour les tests. Ne jamais copier de données, identités, captures, PDF, exports, numéros de dossier ou résultats provenant d’un vrai bilan, même sans nom. Les documents privés restent hors du dépôt. Le modèle OCR fourni par Tesseract est pré-entraîné : BilanLocal n’entraîne pas de modèle sur les documents importés. Les répertoires et formats de fichiers sensibles courants sont ignorés par Git ; ce filet ne dispense pas de relire chaque changement avant publication.
+- Aucun changement des règles d’extraction, des contrôles médicaux ou de la signature.

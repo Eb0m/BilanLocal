@@ -19,8 +19,9 @@ const licenses=['pdfjs-dist/LICENSE','tesseract.js/LICENSE.md','tesseract.js-cor
 const code=await build({entryPoints:['src/app.js'],bundle:true,write:false,format:'iife',target:'es2022',minify:true,plugins:[{name:'embed',setup(b){
  b.onLoad({filter:/src\/read\.js$/},args=>({contents:load(args.path).replace('/*BINARY*/{}',()=>JSON.stringify(assets))}))
 }}],define:{LICENSES:JSON.stringify(licenses)}})
+const themeCode=await build({stdin:{contents:`import {browserAppearance} from './theme.js'; window.__bilanAppearance=browserAppearance()`,resolveDir:process.cwd()+'/src'},bundle:true,write:false,format:'iife',target:'es2022',minify:true})
 const svg=load('src/icon.svg')
-const page=load('src/index.html').replaceAll('ICONURL','data:image/svg+xml;base64,'+Buffer.from(svg).toString('base64')).replace('/*STYLE*/',()=>load('src/style.css')).replace('<!--ART-->',()=>load('src/art.svg')).replace('/*APP*/',()=>code.outputFiles[0].text.replace(/<\/script/gi,'<\\/script'))
+const page=load('src/index.html').replaceAll('ICONURL','data:image/svg+xml;base64,'+Buffer.from(svg).toString('base64')).replace('/*THEME*/',()=>themeCode.outputFiles[0].text).replace('/*STYLE*/',()=>load('src/style.css')).replace('<!--ART-->',()=>load('src/art.svg')).replace('/*APP*/',()=>code.outputFiles[0].text.replace(/<\/script/gi,'<\\/script'))
 mkdirSync('docs',{recursive:true})
 save('BilanLocal.html',page)
 const web=page.replace('<!--INSTALL-->','<link rel="manifest" href="./app.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png">')

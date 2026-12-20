@@ -16,17 +16,34 @@ const numberText=String.raw`[-+−]?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d
 const normalizeNumber=s=>String(s??'').trim().replace(/−/g,'-').replace(/(?<=\d)[ \u00a0\u202f](?=\d{3}(?:[.,]|\D|$))/g,'')
 const normalizeReference=s=>String(s??'').trim().replace(/[()[\]]/g,'').replace(/[‐‑‒–—−]/g,'-').replace(/(?<=\d)[ \u00a0\u202f](?=\d{3}(?:[.,]|\D|$))/g,'').replaceAll(',','.').trim()
 const numeric=/^(<=|>=|<|>|≤|≥)?\s*([+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+))$/
-const qualitative=/^(?:n[ée]gati[fv]e?|positi[fv]e?|douteux|non d[ée]tect[ée]e?|d[ée]tect[ée]e?|ind[ée]termin[ée]|absen(?:ce|t)|pr[ée]sen(?:ce|t)|traces?)$/i
+const qualitative=/^(?:n[ée]gati[fv]e?|positi[fv]e?|douteu[xs]e?|[ée]quivoque|non d[ée]tect[ée]e?|d[ée]tect[ée]e?|ind[ée]termin[ée]e?|absen(?:ce|te?)|pr[ée]sen(?:ce|te?)|traces?)$/i
 export const isValid=v=>numeric.test(v.trim())||qualitative.test(v.trim())
+export const validObservation=r=>!!(r.name.trim()&&r.unit.trim()&&(r.unit.trim()==='—'?qualitative.test(r.value.trim()):numeric.test(r.value.trim())))
+// FHIR R4 represents optional low/high bounds as inclusive SimpleQuantity.
+// Keep the original text for strict inequalities; never invent the other bound.
 export function reference(row) {
  const ref=normalizeReference(row.ref)
  const bounds=ref.match(/^(-?\d+(?:\.\d+)?)\s*(?:-|à|a)\s*(-?\d+(?:\.\d+)?)$/i)
+ const bound=ref.match(/^([<>≤≥]=?)\s*(-?\d+(?:\.\d+)?)$/)
  const val=row.value.trim().match(numeric)
- if(!bounds||+bounds[1]>+bounds[2])return {}
- const low=+bounds[1],high=+bounds[2],v=val?Number(val[2].replace(',','.')):NaN
- return {low,high,status:!val||val[1]?'':v<low?'Sous la borne':v>high?'Au-dessus de la borne':'Dans l’intervalle'}
+ if(bounds&&+bounds[1]<=+bounds[2]){
+  const low=+bounds[1],high=+bounds[2],v=val?Number(val[2].replace(',','.')):NaN
+  return {low,high,status:!val||val[1]?'':v<low?'Sous la borne':v>high?'Au-dessus de la borne':'Dans l’intervalle'}
+ }
+ if(!bound)return {}
+ const [,op,num]=bound,limit=Number(num),upper=/^[<≤]/.test(op),strict=op==='<'||op==='>'
+ let status=''
+ if(val){
+  const n=Number(val[2].replace(',','.')),cmp=val[1]||''
+  const inRange=upper?(strict?n<limit:n<=limit):(strict?n>limit:n>=limit)
+  if(!cmp)status=inRange?'Dans l’intervalle':upper?'Au-dessus de la borne':'Sous la borne'
+  else if(upper&&/^[<≤]/.test(cmp)&&(inRange||n===limit&&cmp==='<')||!upper&&/^[>≥]/.test(cmp)&&(inRange||n===limit&&cmp==='>'))status='Dans l’intervalle'
+  else if(upper&&/^[>≥]/.test(cmp)&&(!inRange||n===limit&&cmp==='>'))status='Au-dessus de la borne'
+  else if(!upper&&/^[<≤]/.test(cmp)&&(!inRange||n===limit&&cmp==='<'))status='Sous la borne'
+ }
+ return {...(upper?{high:limit}:{low:limit}),status}
 }
-export const isReadableReference=ref=>!String(ref??'').trim()||reference({ref,value:''}).low!=null||/^[<>≤≥]=?\s*-?\d+(?:\.\d+)?$/.test(normalizeReference(ref))
+export const isReadableReference=ref=>!String(ref??'').trim()||Object.keys(reference({ref,value:''})).length>0
 export const metricKey=r=>{
  const item=match(r.name,r.unit)
  return (item?.code||norm(r.name))+'|'+unitKey(r.unit)
@@ -63,6 +80,8 @@ function isolateReference(raw){
  // the lab prints them without brackets before a historical result.
  const bounds=ref.match(new RegExp(String.raw`^[([]?\s*(${numberText}\s*[-–—‑]\s*${numberText})\s*[)\]]?\s+(${numberText})\s*$`))
  if(bounds&&isReadableReference(bounds[1]))return bounds[1]
+ const one=ref.match(new RegExp(String.raw`^[([]?\s*([<>≤≥]=?\s*${numberText})\s*[)\]]?\s+(${numberText})\s*$`))
+ if(one&&isReadableReference(one[1]))return one[1]
  if(r&&/^\/$/.test(r[1].trim()))return ''
  return ref
 }
@@ -92,6 +111,10 @@ export function parse(text,{contextRows=[]}={}){
   for(const raw of page.split(/\r?\n/)){
    let s=raw.replace(/[*_]/g,'').replace(/[\u00a0\u202f]/g,' ').trim()
    s=s.replace(/\b(\d{1,2})\s*[−–—‑-]\s*(\d{1,2})\s*[−–—‑-]\s*(\d{4})\b/g,'$1-$2-$3')
+   // Explicit IDR label and result may be attached in a PDF text layer.
+// Never move a historical number from after the unit into a blank result.
+s=s.replace(/^(I\s*\.?\s*D\s*\.?\s*R\s*\.?)\s*\.?\s*(?=\d)/i,'$1 ')
+   if(/^I[ .]*D[ .]*R\b/i.test(s))s=s.replace(/(\d)\s*([.,])\s+(\d+)\s*%/,'$1$2$3 %')
    s=cleanAccreditation(s).replace(/\s*:\s*(?=[<>≤≥+−-]?[0-9.,])/,' ').replace(/;\s*(?:©)?\s*$/,'')
    if(/^\d{1,2}[-–/.]\d{1,2}[-–/.]\d{4}$/.test(s))continue // unlabeled historical date: never use as the draw date
    if(!s||/^[| :\-]+$/.test(s)||/^\|?\s*(analyse|paramètre|examen)\s*[|;\t]/i.test(s))continue
@@ -143,14 +166,14 @@ export function parse(text,{contextRows=[]}={}){
      // It is the same explicitly printed count in an alternate unit, not
      // a new observation. The original chosen value remains untouched.
      const r1=reference(prior),r2=reference({value:normalizeNumber(repeat[1]),ref:isolateReference(repeat[3])})
-     if(r1.low==null&&r2.low!=null){
+     if(r1.low==null&&r1.high==null&&r2.low!=null&&r2.high!=null){
       const f=u=>unitKey(u)==='G/L'?1000:1
       // Exact unit conversion of the explicitly printed alternate interval.
       const k=f(repeat[2])/f(prior.unit)
       prior.ref=String(Number((r2.low*k).toPrecision(12)))+' – '+String(Number((r2.high*k).toPrecision(12)))
       prior.reviewWarnings=[...new Set([...(prior.reviewWarnings||[]),'Référence reprise de l’autre unité imprimée : vérifiez l’original.'])]
       prior.original+='\n'+raw
-     }else if(r1.low!=null&&r2.low!=null){
+     }else if(r1.low!=null&&r1.high!=null&&r2.low!=null&&r2.high!=null){
       const f=u=>unitKey(u)==='G/L'?1000:1
       if(Math.abs(r1.low*f(prior.unit)-r2.low*f(repeat[2]))>1e-6||Math.abs(r1.high*f(prior.unit)-r2.high*f(repeat[2]))>1e-6){
        prior.reviewWarnings=[...new Set([...(prior.reviewWarnings||[]),'Intervalles différents entre les deux unités imprimées.'])]
@@ -167,7 +190,7 @@ export function parse(text,{contextRows=[]}={}){
    // a named quantitative result without a readable reference.
    if(prior&&prior.unit!=='%'&&(!prior.ref||!isReadableReference(prior.ref))&&/^[([]/.test(s)){
     const candidate=isolateReference(s)
-    if(reference({ref:candidate,value:''}).low!=null){prior.ref=candidate;prior.original+='\n'+raw;previous=prior;continue}
+    if(isReadableReference(candidate)&&candidate){prior.ref=candidate;prior.original+='\n'+raw;previous=prior;continue}
    }
    let name,value,unit,ref,potentialIDR=false,potentialVGMUnit=false
    // Exact, dimensionless INR with an explicitly printed result.
@@ -191,11 +214,16 @@ export function parse(text,{contextRows=[]}={}){
     if(!unit&&qualitative.test(value))unit='—'
     if(unit&&/^(?:r[ée]sultat|haut|bas|normal|positif|n[ée]gatif|interpr[ée]tation)\b/i.test(unit)){skipped.push(raw);continue}
    }else{
-    let hit=s.replace(/\.{2,}/g,' ').match(simpleLine)
-    if(!hit){
-     hit=s.match(/^(.+?)\s+(négatif|positif|non détecté|douteux)$/i)
+    const qualitativeMatch=s.match(new RegExp('^(.+?)\\s+('+qualitative.source.slice(1,-1)+')$','i'))
+    if(qualitativeMatch&&qualitative.test(qualitativeMatch[2])&&match(qualitativeMatch[1],'—')){
+     name=qualitativeMatch[1];value=qualitativeMatch[2];unit='—'
+    }
+    // A numeric substring in a name (e.g. HIV 1/2) is not a result.
+    let hit=unit?null:s.replace(/\.{2,}/g,' ').match(simpleLine)
+    if(!hit&&!unit){
+     hit=s.match(new RegExp('^(.+?)\\s+('+qualitative.source.slice(1,-1)+')$','i'))
      if(hit){name=hit[1];value=hit[2];unit='—'}
-    }else [,name,value,unit,ref]=hit
+    }else if(hit) [,name,value,unit,ref]=hit
     potentialIDR=!!name&&norm(name).replace(/ /g,'')==='ldr'&&unit==='%'
     potentialVGMUnit=!!name&&match(name,'fL')?.code==='787-2'&&/^[il1]L$/i.test(unit||'')&&!match(name,unit)
     if(!unit||(!match(name,unit)&&!potentialIDR&&!potentialVGMUnit)){
@@ -206,6 +234,7 @@ export function parse(text,{contextRows=[]}={}){
    value=normalizeNumber(value)
    if(!name||!value||!isValid(value)||!unit||name.length>120||unit.length>36){skipped.push(raw);continue}
    const item=match(name,unit)
+   if(!validObservation({name,value,unit})){skipped.push(raw);continue}
    if(item)unit=item.units.find(u=>unitKey(u)===unitKey(unit))
    const row={name,value,unit,ref:isolateReference(ref),original:raw}
    if(unit==='%'&&differential(name,unit)&&Number(value.replace(',','.'))>100){skipped.push(raw);continue}
@@ -221,6 +250,11 @@ export function parse(text,{contextRows=[]}={}){
   // confusion may be repaired automatically, with actual CBC context,
   // an explicit compatible unit, a numeric value and no competing IDR.
   const pageRows=rows.slice(pageStart)
+  if(pageRows.some(r=>match(r.name,r.unit)?.code==='16935-9')){
+   for(const r of pageRows.filter(r=>match(r.name,r.unit)?.code==='22322-2')){
+    skipped.push(r.original);rows.splice(rows.indexOf(r),1)
+   }
+  }
   const cbcCodes=new Set(pageRows.filter(r=>match(r.name,r.unit)?.group==='Hémogramme').map(r=>match(r.name,r.unit).code))
   const idrCandidates=pageRows.filter(r=>r.suggestion?.field==='name'&&r.suggestion.value==='IDR')
   if(idrCandidates.length===1&&cbcCodes.size>=2&&!rows.some(r=>match(r.name,r.unit)?.code==='788-0')&&!contextRows.some(r=>match(r.name,r.unit)?.code==='788-0')){
@@ -343,7 +377,7 @@ export function combinePageReadings(native,optical,{force=false,verifiedPDF=fals
      }
      else for(const x of existing){
        const aRef=reference(x),bRef=reference(r),sameUnit=unitKey(x.unit)===unitKey(r.unit)
-       if(sameUnit&&aRef.low!=null&&bRef.low!=null&&(aRef.low!==bRef.low||aRef.high!==bRef.high))issues.push({key:metricKey(x),message:'Intervalle de référence différent entre les lectures'})
+       if(sameUnit&&x.ref&&r.ref&&isReadableReference(x.ref)&&isReadableReference(r.ref)&&(aRef.low!==bRef.low||aRef.high!==bRef.high||normalizeReference(x.ref).replaceAll(' ','').replace('≤','<=').replace('≥','>=')!==normalizeReference(r.ref).replaceAll(' ','').replace('≤','<=').replace('≥','>=')&&(/^[<>≤≥]/.test(normalizeReference(x.ref))||/^[<>≤≥]/.test(normalizeReference(r.ref)))))issues.push({key:metricKey(x),message:'Intervalle de référence différent entre les lectures'})
        if(sameUnit&&equalResult(x,r)&&(!x.ref||!isReadableReference(x.ref))&&r.ref&&isReadableReference(r.ref)&&existing.length===1&&b.rows.filter(y=>sameAnalysis(y,r)).length===1&&!x.original.includes('\n')&&native.split('\n').filter(l=>l===x.original).length===1){
          const siblings=a.rows.filter(y=>y.original===x.original)
          // Keep both fields of a paired observation if replacing a line.
@@ -358,7 +392,7 @@ export function combinePageReadings(native,optical,{force=false,verifiedPDF=fals
      notes.push('Une ligne optique ambiguë n’a pas été ajoutée : '+r.original)
      continue
    }
-   extra.push(r)
+   extra.push(r);issues.push({key:metricKey(r),message:'Résultat retrouvé lors d’une seconde lecture : vérifiez la valeur, l’unité et la colonne sur l’original.'})
  }
  if(extra.length)notes.push(extra.length+' analyse(s) supplémentaire(s) détectée(s) par OCR. Vérifiez ces résultats sur le document.')
  const repaired=native.split('\n').map(l=>repairs.has(l)?repairs.get(l).map(r=>[r.name,r.value,r.unit,r.ref].join(' | ')).join('\n'):l).join('\n')
@@ -420,7 +454,7 @@ export function compactAnalysisRows(rows){
  return rows.flatMap((r,i)=>!complementary.has(i)?[r]:missing.has(i)?[{...r,value:'',ref:'',internalMissing:true}]:[])
 }
 export function healthRows(state){
- return exportRows(state.rows).filter(r=>match(r.name,r.unit)?.code)
+ return exportRows(state.rows).filter(r=>validObservation(r)&&match(r.name,r.unit)?.code)
 }
 const ucum={'G/L':'10*9/L','T/L':'10*12/L','/mm³':'/mm3','mL/min/1,73m²':'mL/min/{1.73_m2}',ratio:'1',pH:'[pH]',mmHg:'mm[Hg]','mm/h':'mm/h'}
 function quantity(value,unit){
@@ -435,13 +469,20 @@ export function bundle(state,{health=false}={}){
  const observation=r=>{
    const item=match(r.name,r.unit),code={text:r.name}
    if(item?.code)code.coding=[{system:'http://loinc.org',code:item.code,display:item.name}]
-   let valueString=r.value,valueQuantity
+   let valueString=r.value,valueQuantity,valueCodeableConcept
    const n=r.value.trim().match(numeric)
    if(n){valueString=undefined;valueQuantity=quantity(Number(n[2].replace(',','.')),r.unit)
      if(n[1])valueQuantity.comparator=({'≤':'<=','≥':'>='})[n[1]]||n[1]}
+   else if(item?.group==='Sérologies et PCR'&&item.code){
+     const result=norm(r.value),negative=/^negati[fv]e?$/.test(result),positive=/^positi[fv]e?$/.test(result)
+     if(negative||positive){
+       valueCodeableConcept={coding:[{system:'http://snomed.info/sct',code:negative?'260385009':'10828004',display:negative?'Negative':'Positive'}],text:r.value}
+       valueString=undefined
+     }else if(qualitative.test(r.value)){valueCodeableConcept={text:r.value};valueString=undefined}
+   }
    const {low,high}=reference(r)
-   const range=low!=null?{low:quantity(low,r.unit),high:quantity(high,r.unit)}:{text:r.ref}
-   return {resourceType:'Observation',status:'final',category:[{coding:[{system:'http://terminology.hl7.org/CodeSystem/observation-category',code:'laboratory'}]}],subject,code,effectiveDateTime:date,valueString,valueQuantity,...(r.ref&&(!health||low!=null)&&{referenceRange:[range]}),...(!health&&{note:[{text:'Transcription personnelle non vérifiée.'}]})}
+   const range={...(low!=null?{low:quantity(low,r.unit)}:{}),...(high!=null?{high:quantity(high,r.unit)}:{}),...(low==null||high==null?{text:r.ref}: {})}
+   return {resourceType:'Observation',status:'final',category:[{coding:[{system:'http://terminology.hl7.org/CodeSystem/observation-category',code:'laboratory'}]}],subject,code,effectiveDateTime:date,valueString,valueQuantity,valueCodeableConcept,...(r.ref&&(!health||low!=null||high!=null)&&{referenceRange:[range]}),...(!health&&{note:[{text:'Transcription personnelle non vérifiée.'}]})}
  }
  const resources=vax?(vax.shots||[vax]).map(shot=>{
    const known=matchVaccine(shot.name)
@@ -457,7 +498,7 @@ function b64(arr){
 }
 export const offlineIssuer='https://eb0m.github.io/BilanLocal/offline'
 export const healthLink=jws=>'https://redirect.health.apple.com/SMARTHealthCard/#'+Array.from(jws,c=>String(c.charCodeAt(0)-45).padStart(2,'0')).join('')
-export const hasHealthIdentity=p=>!!(p.family?.trim()&&p.given?.trim()&&p.birth)
+export const hasHealthIdentity=p=>!!(p.family?.trim()&&p.given?.trim()&&vaccineDate(p.birth))
 export async function card(fhirBundle){
  const subtle=globalThis.crypto.subtle
  if(!subtle)throw Error('Ouvrez BilanLocal via HTTPS, localhost ou le fichier autonome pour activer la signature locale.')

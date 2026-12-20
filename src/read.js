@@ -58,7 +58,7 @@ const incompleteCBC=text=>{
  const p=parse(text)
  if(p.conflict)return false
  const named=p.rows.filter(r=>['Hémogramme','Formule leucocytaire'].includes(match(r.name,r.unit)?.group))
- return analysisGroups(p.rows).missingAbsolute.length>0||named.some(r=>!isDifferentialPercent(r)&&(!r.ref||!isReadableReference(r.ref)))||named.length>=2&&/h[ée]mogramme|formule leucocytaire|num[ée]ration plaquettaire/i.test(text)&&(named.length<8||needsOpticalRead(text))
+ return (named.length>=4&&/\b(?:i[ .]*d[ .]*r|l[ .]*d[ .]*r|rdw)(?:[ .-]|$)/i.test(text)&&!named.some(r=>match(r.name,r.unit)?.code==='788-0'))||analysisGroups(p.rows).missingAbsolute.length>0||named.some(r=>!isDifferentialPercent(r)&&(!r.ref||!isReadableReference(r.ref)))||named.length>=2&&/h[ée]mogramme|formule leucocytaire|num[ée]ration plaquettaire/i.test(text)&&(named.length<8||needsOpticalRead(text))
 }
 
 export async function readFiles(files,notify,force,vaccine=false){
@@ -297,12 +297,9 @@ export async function readFiles(files,notify,force,vaccine=false){
        return Number.isFinite(n)&&n>=0&&((low>0&&n<low/10)||(high>0&&n>high*5))
      })
      if(suspicious.length){
-       const lines=text.split('\n')
        for(const row of suspicious){
-         const i=lines.indexOf(row.original)
-         if(i>=0){lines[i]='À confirmer (lectures OCR) : '+lines[i];notes.push('Valeur optique très éloignée de la référence imprimée pour '+row.name+' : vérifiez et saisissez le résultat exact.')}
+         issues.push({key:metricKey(row),message:'Valeur très éloignée de la référence imprimée : vérifiez les chiffres sur l’original.'})
        }
-       text=lines.join('\n')
      }
    }
    return {text,notes,issues,confidence:Number.isFinite(result.data.confidence)?result.data.confidence:null}
@@ -342,7 +339,22 @@ export async function readFiles(files,notify,force,vaccine=false){
            try{
              notify('Page '+n+' sur '+doc.numPages+' · vérification visuelle locale…')
              await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise
-             const recognized=await scan(canvas)
+             let recognized=await scan(canvas)
+             if(!vaccine&&!parse(text).rows.some(r=>match(r.name,r.unit)?.code==='788-0')&&!parse(recognized.text).rows.some(r=>match(r.name,r.unit)?.code==='788-0')&&
+               /(?:h[ée]mogramme|h[ée]matocrite|h[ée]moglobine)/i.test(text+'\n'+recognized.text)){
+               // A different segmentation can recover an abbreviated row missed in both reads.
+               // Only add a complete printed result, never use a number after a bare %.
+               notify('Page '+n+' sur '+doc.numPages+' · vérification des indices sanguins…')
+               try{
+                 await worker.setParameters({tessedit_pageseg_mode:'11',tessedit_char_whitelist:''})
+                 const alternate=await worker.recognize(canvas,{}, {text:true,tsv:true})
+                 for(const alt of [visualText(alternate.data.tsv),alternate.data.text]){
+                   if(!parse(alt).rows.some(r=>match(r.name,r.unit)?.code==='788-0'))continue
+                   const m=combinePageReadings(recognized.text,alt,{force:true})
+                   recognized={...recognized,text:m.text,notes:[...recognized.notes,...m.notes],issues:[...recognized.issues,...(m.issues||[])]};break
+                 }
+               }finally{await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''})}
+             }
              confidence=recognized.confidence;method='mixte'
              const combined=vaccine?combine(text,recognized.text,{force}):reconcilePdfPage(text,recognized.text,{largeImage,force})
              text=combined.text

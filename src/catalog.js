@@ -256,14 +256,17 @@ Calcium urinaire||mmol/L mg/L
 Urée urinaire||mmol/L g/L
 Volume urinaire||mL/24h L/24h
 #Sérologies et PCR
-Antigène HBs||—|ag hbs
-Anticorps anti-HBs||UI/L mUI/mL
-Anticorps anti-HBc||—
+Antigène HBs|5195-3|—|ag hbs,hbsag,recherche antigene hbs,recherche de l antigene hbs
+Anticorps anti-HBs|16935-9|UI/L mUI/mL|ac anti hbs,titre des anticorps anti hbs,titre anticorps anti hbs,anti hbs
+Anticorps anti-HBs (qualitatif)|22322-2|—|anticorps anti hbs,ac anti hbs,anti hbs,recherche anticorps anti hbs,recherche des anticorps anti hbs
+Anticorps anti-HBc totaux|16933-4|—|anticorps anti hbc,ac anti hbc totaux,ac anti hbc,recherche anticorps anti hbc totaux,recherche des anticorps anti hbc totaux,anti hbc total
 Antigène HBe||—
 Anticorps anti-HBe||—
-Anticorps anti-VHC||—
+Anticorps anti-VHC|16128-1|—|ac anti vhc,ac anti hcv,anticorps anti hcv,recherche anticorps anti hcv,recherche anticorps anti vhc,recherche des anticorps anti hcv
 Anticorps anti-VHA||—
+IgM anti-VHA|13950-1|—|igm anti hav,anticorps igm anti vha,recherche igm anti vha,recherche igm anti hav,recherche des igm anti vha
 Sérologie VIH 1 et 2||—
+VIH 1/2 + Ag p24|56888-1|—|recherche des ac anti hiv 1/2 + agp24,recherche des ac anti vih 1/2 + agp24,ac anti hiv 1/2 + agp24,ac anti vih 1/2 + agp24,anticorps anti vih 1/2 + agp24,anticorps anti hiv 1/2 + agp24
 Anticorps antinucléaires||—
 Anti-ADN natif||UI/mL
 ADN VHB||UI/mL copies/mL —

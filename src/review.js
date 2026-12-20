@@ -1,4 +1,4 @@
-import {match,norm,isValid,isReadableReference,metricKey,isDifferentialPercent} from './core.js'
+import {match,norm,isValid,validObservation,isReadableReference,metricKey,isDifferentialPercent} from './core.js'
 import {matchVaccine,vnorm,vaccineDate} from './vaccines.js'
 // A source is linked only when the exact extracted line(s) occur on a page.
 // Multiple occurrences remain explicitly ambiguous, never assigned by guess.
@@ -22,7 +22,15 @@ export function sourceFlags(row,pages){
  // may be shown beside a laboratory observation.
  if(row.unit)for(const p of refs.map(i=>pages[i]).filter(Boolean))
   for(const issue of p.issues||[])if(issue.key===metricKey(row))result.push(issue.message)
- return [...new Set(result)]
+ // Reverse-order reports from the two OCR passes represent the same
+ // disagreement; show it once, without suppressing a genuinely different pair.
+ const keys=new Set()
+ return result.filter(message=>{
+  const pair=message.match(/^Deux lectures différentes : (.+?) \/ (.+?)\. Vérifiez l’original\.$/)
+  const key=pair?JSON.stringify([pair[1],pair[2]].sort()):message
+  if(keys.has(key))return false
+  keys.add(key);return true
+ })
 }
 // Keep the acknowledgement bound to these exact fields and the observed
 // OCR warnings. A later modification or conflicting reread invalidates it.
@@ -30,12 +38,16 @@ const readingSignature=(row,flags)=>JSON.stringify([row.name,row.value,row.unit,
 function readingProblems(row,rows,pages,counts){
  const reading=sourceFlags(row,pages),blocking=[],item=match(row.name,row.unit)
  if(row.suggestion&&row[row.suggestion.field]===row.suggestion.from)blocking.push(row.suggestion.message)
- if(!row.name.trim()||!isValid(row.value)||!row.unit.trim()||(!/\d/.test(row.value)&&row.unit!=='—'))blocking.push('Nom, valeur ou unité à compléter')
+ if(!validObservation(row))blocking.push('Nom, valeur ou unité à compléter')
  else if(!item?.code)blocking.push('Correspondance Santé non trouvée')
  if(row.name&&row.unit&&(counts?counts.get(analysisKey(row))>1:rows.some(r=>r!==row&&sameAnalysis(r,row))))blocking.push('Doublon possible')
  if(row.ref&&/\d/.test(row.ref)&&!isReadableReference(row.ref))blocking.push('Référence à comparer au document')
  if(row.original&&!row.ref&&!isDifferentialPercent(row)&&['Hémogramme','Formule leucocytaire'].includes(item?.group))reading.push('Référence non lue : vérifiez si elle figure sur le document.')
  return {reading,blocking}
+}
+export function canAcknowledgeAnalysis(row,rows,pages){
+ const {reading,blocking}=readingProblems(row,rows,pages)
+ return !blocking.length&&reading.length>0&&row.readingAcknowledged!==readingSignature(row,reading)
 }
 export function acknowledgeAnalysis(row,rows,pages){
  const {reading,blocking}=readingProblems(row,rows,pages)

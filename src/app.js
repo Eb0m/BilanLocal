@@ -1,7 +1,7 @@
 import {catalog} from './catalog.js'
-import {norm,match,parse,isValid,reference,bundle,card,healthLink,hasHealthIdentity,analysisGroups,healthRows,isDifferentialPercent,compactAnalysisRows,exportRows} from './core.js'
+import {norm,match,parse,isValid,validObservation,reference,bundle,card,healthLink,hasHealthIdentity,analysisGroups,healthRows,isDifferentialPercent,compactAnalysisRows,exportRows} from './core.js'
 import {readFiles,previewPage} from './read.js'
-import {attachSources,analysisFlags,acknowledgeAnalysis,vaccineFlags,analysisKey,mergeReread,mergeRepair} from './review.js'
+import {attachSources,analysisFlags,acknowledgeAnalysis,canAcknowledgeAnalysis,vaccineFlags,analysisKey,mergeReread,mergeRepair} from './review.js'
 import {vaccines,matchVaccine,vnorm,blankShot,vaccineDate,parseVaccinations} from './vaccines.js'
 const $=s=>document.querySelector(s),panel=$('#panel'),dialog=$('#modal')
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
@@ -12,7 +12,7 @@ const paths={
  shield:'M12 2 3.5 5.5V11Q4 18 12 22q8-4 8.5-11V5.5Z M8.5 11.5l2.5 2.6 5-5',
  lock:'M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2Zm1 0V7a5 5 0 0 1 10 0v3m-5 5v2',
  phone:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2Zm4 17h2',
- close:'M6 6l12 12M6 18 18 6',plus:'M5 12h14M12 5v14',check:'M4 13l5 5L20 6',
+ warning:'M12 3 2.5 20h19L12 3Zm0 6v5m0 3v.1',close:'M6 6l12 12M6 18 18 6',plus:'M5 12h14M12 5v14',check:'M4 13l5 5L20 6',
  file:'M14 2H5v20h14V7l-5-5v6h5M9 13h6m-6 4h4',
  upload:'M4 15v4q0 2 2 2h12q2 0 2-2v-4M7 9l5-5 5 5m-5-5v12',
  edit:'M14 5l5 5M3 21l5-1 13-13q1-1 0-2l-2-2q-1-1-2 0L4 16ZM13 21h8',
@@ -327,12 +327,21 @@ function reviewVaccines(){
  <div class="actions">${btn('next','Préparer l’ajout à Santé','main','right')}</div></div>`
  mountSource()
 }
-function advanceVaccines(){
- if(!vaccinesCount())return alertUser('Ajoutez au moins une vaccination.')
- if(state.person.birth&&(!$('input[name=birth]').validity.valid||!vaccineDate(state.person.birth)))return alertUser('Vérifiez la date de naissance.')
- for(const [i,s] of state.vax.shots.entries()){const error=validateShot(s);if(error)return alertUser('Vaccination '+(i+1)+' : '+error)}
- if(new Set(state.vax.shots.map(s=>vnorm(s.name)+'|'+s.date)).size!==vaccinesCount())return alertUser('Plusieurs vaccinations ont le même nom et la même date. Vérifiez les doublons.')
- if(!$('#verified').checked)return alertUser('Confirmez la vérification des informations avant de poursuivre.')
+function advanceVaccines({json=false}={}){
+ if(!vaccinesCount())return fieldProblem('[data-action=vax-more]','Ajoutez au moins une vaccination.')
+ if(state.person.birth&&!validBirth())return fieldProblem('#profile input[name=birth]','Vérifiez la date de naissance.')
+ for(const [i,s] of state.vax.shots.entries()){
+  const error=validateShot(s)
+  if(error)return fieldProblem('[data-shot="'+i+'"] input[name="'+(!s.name.trim()?'name':'date')+'"]',error)
+ }
+ const seen=new Set()
+ for(const [i,s] of state.vax.shots.entries()){
+  const key=vnorm(s.name)+'|'+s.date
+  if(seen.has(key))return fieldProblem('[data-shot="'+i+'"] input[name=date]','Vérifiez ce doublon : même vaccin et même date.')
+  seen.add(key)
+ }
+ if(!json&&!identityProblem(true))return
+ if(!$('#verified').checked)return fieldProblem('#verified','Confirmez la vérification des informations avant de poursuivre.')
  stage=3;save();render(true)
 }
 function render(top=false){
@@ -416,7 +425,7 @@ function choices(){
 }
 function addManual(){
  const r={name:entry.name.trim(),value:entry.value.trim(),unit:entry.unit.trim(),ref:entry.ref.trim()}
- if(!r.name||!isValid(r.value)||!r.unit||(!/\d/.test(r.value)&&r.unit!=='—'))return alertUser('Recopiez le nom, une valeur valide et l’unité exacte du bilan. Pour un résultat qualitatif, choisissez « Sans unité » ou indiquez —.')
+ if(!validObservation(r))return alertUser('Recopiez le nom, une valeur valide et l’unité exacte du bilan. Pour un résultat qualitatif, choisissez « Sans unité » ou indiquez —.')
  if(isDifferentialPercent(r))return alertUser('Recopiez la concentration après « soit » en G/L ou /mm³.')
  if(state.rows.some(x=>norm(x.name)===norm(r.name)&&x.unit===r.unit))return alertUser('Cette analyse avec la même unité est déjà dans votre bilan. Modifiez la ligne existante lors de la vérification.')
  state.rows=compactAnalysisRows([...state.rows,r]);entry=freshEntry();save();render();notice('Analyse ajoutée. Vous pouvez en ajouter une autre ou vérifier votre bilan.',true)
@@ -470,9 +479,54 @@ async function process(files,{retry=false}={}){
  }catch(e){render();alertUser(e.name==='PasswordException'?'Ce PDF est verrouillé. Importez une copie déverrouillée.':retry?'La nouvelle lecture a échoué. Les résultats actuels ont été conservés.':'Lecture impossible. Essayez un PDF non protégé ou une image JPG ou PNG de moins de 35 Mo.')}
  finally{busy=false}
 }
+const validDate=d=>!!d&&vaccineDate(d)===d&&d<=today()
+const validBirth=()=>validDate(state.person.birth)&&(!state.date||state.vax||state.person.birth<=state.date)
+const completeIdentity=()=>hasHealthIdentity(state.person)&&validBirth()
+const statusIcon=(ok,good,bad)=>`<span class="completion-status ${ok?'complete':'incomplete'}" title="${esc(ok?good:bad)}" aria-label="${esc(ok?good:bad)}">${icon(ok?'check':'warning')}</span>`
+const dateStatus=()=>statusIcon(validDate(state.date),'Date renseignée','Date à renseigner')
+const profileStatus=()=>statusIcon(completeIdentity(),'Identité renseignée','Identité à compléter')
+const profileStatusText=()=>completeIdentity()?'renseignée':'à compléter'
+function refreshCompletion(){
+ const date=$('#date-status'),person=$('#profile-status')
+ if(date)date.innerHTML=dateStatus()
+ if(person){person.innerHTML=profileStatus();$('#profile-text').textContent=profileStatusText()}
+ const hint=$('#date-hint');if(hint)hint.hidden=validDate(state.date)
+}
+// Keep error feedback next to its actual control and open collapsed sections.
+function clearProblem(){
+ panel.querySelectorAll('.field-problem').forEach(el=>el.remove())
+ panel.querySelectorAll('.validation-error').forEach(el=>el.classList.remove('validation-error'))
+ panel.querySelectorAll('[data-validation-invalid]').forEach(el=>{el.removeAttribute('aria-invalid');el.removeAttribute('aria-describedby');el.removeAttribute('data-validation-invalid')})
+}
+function fieldProblem(target,message,{json=false,focus=true}={}){
+ clearProblem()
+ const el=typeof target==='string'?$(target):target
+ if(!el)return alertUser(message)
+ for(let ancestor=el.closest('details');ancestor;ancestor=ancestor.parentElement?.closest('details'))ancestor.open=true
+ const box=el.closest('label')||el.closest('.lab-result,.vax-record')||(el.matches('button')?el.parentElement:el)
+ box.classList.add('validation-error')
+ const msg=document.createElement('p');msg.id='validation-message';msg.className='field-problem';msg.setAttribute('role','alert');msg.textContent=message
+ if(json){const b=document.createElement('button');b.type='button';b.className='link';b.dataset.action='next-json';b.textContent='Continuer uniquement pour le JSON';msg.append(b)}
+ box.append(msg)
+ if(el.matches('input,select,textarea')){el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby',msg.id);el.setAttribute('data-validation-invalid','')}
+ if(focus){
+  const control=el.matches('input,select,button,textarea')?el:el.querySelector('input,select,button,textarea')
+  // Focus the offending field without opening a date picker automatically.
+  if(control&&control.type!=='date')control.focus({preventScroll:true})
+ }
+ box.scrollIntoView({block:'center',behavior:'smooth'})
+ return false
+}
+function identityProblem(json=false){
+ const p=state.person
+ if(!p.given?.trim())return fieldProblem('#profile input[name=given]','Renseignez le prénom pour Apple Santé.',{json})
+ if(!p.family?.trim())return fieldProblem('#profile input[name=family]','Renseignez le nom pour Apple Santé.',{json})
+ if(!validBirth())return fieldProblem('#profile input[name=birth]','Renseignez une date de naissance valide, antérieure ou égale au prélèvement.',{json:json&&!p.birth})
+ return true
+}
 function profile(){
  const p=state.person
- return `<details ${!hasHealthIdentity(p)?'open':''}><summary>Identité · ${hasHealthIdentity(p)?'renseignée':'nécessaire pour Santé'}</summary>
+ return `<details id="profile" ${!completeIdentity()?'open':''}><summary>Identité · <span id="profile-text">${profileStatusText()}</span> <span id="profile-status">${profileStatus()}</span></summary>
  <p class="small">Indiquez les mêmes nom, prénom et date de naissance que dans votre dossier Santé. Facultatif pour le JSON.</p>
  ${p.name?'<p class="small">Ancienne identité : '+esc(p.name)+' · renseignez les champs séparés ci-dessous.</p>':''}
  <div class="grid">${input('given','Prénom(s)',p.given)}${input('family','Nom de famille',p.family)}${input('birth','Date de naissance',p.birth,'','date')}<label>Sexe<select name="gender">${[['','Non renseigné'],['female','Femme'],['male','Homme'],['other','Autre']].map(([v,t])=>opt(v,t,p.gender)).join('')}</select></label></div></details>`
@@ -491,6 +545,7 @@ function rangeCell(r){
 }
 function labEditorContent(){
  if(!labEditor)return ''
+ const verify=labEditor.indices.some(i=>i!=null&&canAcknowledgeAnalysis(state.rows[i],state.rows,sourcePages))
  return `<div class="lab-editor" id="lab-editor" role="group" aria-label="Modifier l’analyse">
  <div class="line"><h3>${labEditor.orphanIndex!=null?'Compléter la concentration':labEditor.indices[0]===null?'Ajouter une analyse':'Modifier le résultat'}</h3></div>
  ${labEditor.drafts.map((r,j)=>{
@@ -506,13 +561,13 @@ function labEditorContent(){
    ${i!=null?`<button class="link danger lab-remove" data-action="lab-remove" data-i="${i}">${icon('trash')}Retirer cette mesure</button>`:''}
   </div>`
  }).join('')}
- ${labEditor.indices.some(i=>i!=null&&flagsFor(state.rows[i]).length)?'<p class="small">Comparez le résultat, l’unité et la référence à l’original avant de les vérifier.</p>':''}
- <div class="lab-edit-actions"><button class="main" data-action="lab-save">${labEditor.indices.some(i=>i!=null&&flagsFor(state.rows[i]).length)?'Enregistrer et vérifier':'Enregistrer'}</button><button class="secondary" data-action="lab-cancel">Annuler</button></div></div>`
+ ${verify?'<p class="small">Comparez la lecture à l’original avant de vérifier.</p>':''}
+ <div class="lab-edit-actions"><button class="main" data-action="lab-save">${verify?'Vérifier':'Enregistrer'}</button><button class="secondary" data-action="lab-cancel">Annuler</button></div></div>`
 }
 function labGroupRow(g,flags){
  const {index:i}=g,r=state.rows[i],item=match(r.name,r.unit)
  const points=flags.get(r)||[]
- const open=labEditor?.indices[0]===i,mainStatus=!item?.code?'Correspondance à vérifier':points.length?'Lecture à vérifier':''
+ const open=labEditor?.indices[0]===i,mainStatus=!item?.code?'Correspondance à vérifier':points.length?(canAcknowledgeAnalysis(r,state.rows,sourcePages)?'Vérifier':'À corriger'):''
  return `<article class="lab-result ${points.length?'lab-attention':''}" data-row="${i}">
  <div class="lab-row">
   <div class="lab-description"><strong>${esc(resultName(r))}</strong><small>${esc(item?.code?'LOINC '+item.code:'Code à vérifier')}</small>${mainStatus?`<span class="lab-status">${esc(mainStatus)}</span>`:''}</div>
@@ -604,10 +659,10 @@ function saveLab({renderAfter=true,explicit=true}={}){
  if(!labEditor)return true
  const {indices,orphanIndex}=labEditor
  const drafts=labEditor.drafts.map(r=>({...r,...Object.fromEntries(labFields.map(k=>[k,String(r[k]||'').trim()]))}))
- const fail=message=>{alertUser('Modification non enregistrée. '+message);return false}
+ const fail=(message,field='value')=>fieldProblem('#lab-editor input[name='+field+']',message)
  if(orphanIndex!=null&&(!['G/L','/mm³','/mm3'].includes(drafts[0].unit)||match(drafts[0].name,drafts[0].unit)?.code!==match(state.rows[orphanIndex].name,'G/L')?.code))return fail('Recopiez la concentration imprimée (G/L ou /mm³), sans la calculer à partir du pourcentage.')
  for(const r of drafts){
-  if(!r.name||!isValid(r.value)||!r.unit||(!/\d/.test(r.value)&&r.unit!=='—'))return fail('Recopiez le nom, un résultat et son unité. Pour un résultat qualitatif, indiquez — dans l’unité.')
+  if(!validObservation(r))return fail('Recopiez le nom, un résultat et son unité. Pour un résultat qualitatif, indiquez — dans l’unité.',!r.name?'name':!isValid(r.value)?'value':'unit')
   if(isDifferentialPercent(r))return fail('Pour la formule leucocytaire, recopiez la concentration imprimée en G/L ou /mm³.')
  }
  const next=[...state.rows]
@@ -629,7 +684,7 @@ function saveLab({renderAfter=true,explicit=true}={}){
  // against the source. Automatic saving on navigation does not confirm it.
  if(explicit)drafts.forEach((r,j)=>{
   const i=next.indexOf(r),original=state.rows[indices[j]]
-  if(i>=0&&original&&flagsFor(original).length)acknowledgeAnalysis(r,next,sourcePages)
+  if(i>=0&&original&&canAcknowledgeAnalysis(original,state.rows,sourcePages))acknowledgeAnalysis(r,next,sourcePages)
  })
  state.rows=compactAnalysisRows(next);labEditor=null;prepared=null;save()
  if(renderAfter)render()
@@ -641,7 +696,7 @@ function review(){
  const priority=groups.filter(g=>(flags.get(state.rows[g.index])||[]).length).length+missingAbsolute.length
  panel.innerHTML=`<div class="stack lab-review">
   <div class="line lab-review-title"><div><h2>Vérifier mon bilan</h2><p class="small">${exportCount} résultat${exportCount!==1?'s':''} pour Apple Santé</p></div>${btn('reset','Effacer','danger','trash')}</div>
-  <div class="lab-date">${input('date','Date de prélèvement',state.date,'','date')}${!state.date?'<p class="small">Recopiez la date du prélèvement actuel, pas celle des antériorités.</p>':''}</div>
+  <div class="lab-date">${input('date','<span class="field-title">Date de prélèvement <span id="date-status">'+dateStatus()+'</span></span>',state.date,'','date')}<p class="small" id="date-hint" ${validDate(state.date)?'hidden':''}>Recopiez la date du prélèvement actuel, pas celle des antériorités.</p></div>
   ${profile()}
   <div class="lab-alert"><strong>Comparez les résultats, unités et éventuelles lignes manquantes à l’original.</strong></div>
   ${sourcePanel(false)}
@@ -663,6 +718,7 @@ function review(){
 }
 panel.oninput=e=>{
  const el=e.target,k=el.name,v=state.vax
+ if(el.closest('.validation-error'))clearProblem()
  const draft=el.closest('[data-lab-draft]')
  if(draft&&k&&labEditor){labEditor.drafts[Number(draft.dataset.labDraft)][k]=el.value;return}
  if(el.dataset.entry){entry[el.dataset.entry]=el.value;return}
@@ -671,7 +727,8 @@ panel.oninput=e=>{
  if(!k)return
  if(k==='date')state.date=el.value
  else if(v&&['kind','lot','place','product'].includes(k))v[k==='product'?'name':k]=el.value
- else {state.person[k]=el.value;const summary=el.closest('details')?.querySelector('summary');if(summary)summary.textContent='Identité · '+(hasHealthIdentity(state.person)?'renseignée':'nécessaire pour Santé')}
+ else {state.person[k]=el.value}
+ refreshCompletion()
  if($('#verified'))$('#verified').checked=false
  prepared=null
  refreshFlags();save()
@@ -686,18 +743,28 @@ panel.onchange=e=>{
   save()
  }
 }
-function advance(){
- if(state.vax)return advanceVaccines()
- const {date,vax,person}=state,rows=exportRows(state.rows)
- if(!date||!$('input[name=date]').value||!$('input[name=date]').validity.valid||date>today()||person.birth>date||person.birth&&!$('input[name=birth]').validity.valid)return alertUser('Vérifiez la date de votre document et, si elle est renseignée, votre date de naissance.')
- if(vax&&!vax.name.trim())return alertUser('Recopiez le nom exact du vaccin.')
- for(const [i,r] of rows.entries()){
+function advance({json=false}={}){
+ if(state.vax)return advanceVaccines({json})
+ const {date,person}=state,rows=exportRows(state.rows)
+ if(!validDate(date)||!$('input[name=date]').validity.valid)return fieldProblem('.lab-date input[name=date]','Renseignez la date réelle du prélèvement.')
+ if(person.birth&&!validBirth())return fieldProblem('#profile input[name=birth]','La date de naissance doit être valide et ne pas suivre le prélèvement.')
+ if(!json&&!identityProblem(true))return
+ for(const r of rows){
    for(const k of ['name','value','unit','ref'])r[k]=r[k].trim()
-   if(!r.name||!isValid(r.value)||!r.unit||(!/\d/.test(r.value)&&r.unit!=='—'))return alertUser('Ligne '+(i+1)+' incomplète ou incorrecte. Pour un résultat qualitatif comme « Négatif », indiquez — dans l’unité.')
+   if(!validObservation(r)){
+    const i=state.rows.indexOf(r);editLab(i)
+    return fieldProblem('#lab-editor input[name='+(!r.name?'name':!isValid(r.value)?'value':'unit')+']','Recopiez le nom, le résultat et l’unité exacts depuis l’original.')
+   }
  }
- if(new Set(rows.map(analysisKey)).size<rows.length)return alertUser('Plusieurs lignes portent le même nom et la même unité. Supprimez les doublons ou précisez le nom de chaque mesure.')
- if(!vax&&!rows.length)return alertUser('Ajoutez au moins une analyse.')
- if(stage===2&&!$('#verified').checked)return alertUser('Confirmez la vérification des informations avant de poursuivre.')
+ const seen=new Set()
+ for(const r of rows){
+  const key=analysisKey(r)
+  if(seen.has(key)){const i=state.rows.indexOf(r);editLab(i);return fieldProblem('#lab-editor input[name=name]','Cette analyse est en double. Vérifiez-la ou retirez la mesure en trop.')}
+  seen.add(key)
+ }
+ if(!rows.length)return fieldProblem('.lab-results [data-action=blank]','Ajoutez au moins une analyse.')
+ if(!json&&!healthRows(state).length)return fieldProblem('.lab-results','Aucun résultat associé à Santé. Vérifiez les noms et unités du tableau.',{json:true})
+ if(stage===2&&!$('#verified').checked)return fieldProblem('#verified','Confirmez la vérification des informations avant de poursuivre.')
  stage++;save();render(true)
 }
 function finish(){
@@ -710,7 +777,7 @@ function finish(){
  panel.innerHTML=`<div class="stack"><div class="line"><h2>Ajouter à Apple Santé</h2>${btn('return','Modifier','link','edit')}</div>
  <p>${esc(state.vax?vaccinesCount()+' vaccination(s)':count+' résultat(s) compatible(s)')} · ${esc(state.vax?[...new Set(state.vax.shots.map(s=>s.date.split('-').reverse().join('/')))].join(', '):state.date.split('-').reverse().join('/'))}</p>
  ${demo?'<div class="warn">Exemple fictif. Ne l’ajoutez pas à votre dossier.</div>':''}
- ${!hasHealthIdentity(state.person)?'<div class="warn">Renseignez le prénom, le nom et la date de naissance du patient pour préparer une carte Santé.</div>'+btn('return','Compléter l’identité','secondary','edit'):''}
+ ${!hasHealthIdentity(state.person)?'<div class="warn">Renseignez le prénom, le nom et la date de naissance du patient pour préparer une carte Santé.</div>'+btn('complete-identity','Compléter l’identité','secondary','edit'):''}
  ${uncoded.length?'<div class="warn">'+uncoded.length+' ligne(s) sans code LOINC ne seront pas ajoutées à la carte Santé. Elles restent dans le JSON.<details><summary>Voir les lignes concernées</summary><ul>'+uncoded.map(r=>'<li>'+esc(r.name+' · '+r.unit)+'</li>').join('')+'</ul></details></div>':''}
  ${state.vax?'<div class="warn">Carte personnelle non certifiée. La compatibilité avec Santé des vaccins autres que la COVID-19 et des déclarations personnelles doit être vérifiée sur iPhone. Les vaccins sans code reconnu sont conservés sans code inventé.</div>':''}
  <div class="health-box"><div class="health-symbol" aria-hidden="true">♥</div><div><h3>Transfert direct sur iPhone</h3><p class="small">Aucun passage par les téléchargements. Santé vous demandera de confirmer l’ajout.</p></div>
@@ -758,8 +825,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.9.3 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
+ about:()=>show('À propos',`<p>BilanLocal 1.9.4 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -845,6 +912,7 @@ document.addEventListener('click',async e=>{
  case 'vax-remove':state.vax.shots.splice(i,1);save();render();break
  case 'vax-more':stage=1;method='edit';render(true);break
  case 'return':if(state.vax&&stage===1&&method==='edit'&&Object.values(vEntry).some(Boolean))return alertUser('Ajoutez la vaccination en cours ou videz ses champs avant de vérifier.');if(stage===1&&method==='edit'&&entry.index!==null&&(entry.value||entry.ref))return alertUser('Ajoutez d’abord l’analyse en cours à votre bilan, ou choisissez Changer pour l’annuler.');stage=2;render(true);break
+ case 'complete-identity':stage=2;render();identityProblem(true);break
  case 'more':stage=1;method='edit';entry=freshEntry();render(true);break
  case 'lab-edit':editLab(i);break
  case 'lab-complete':completeLab(i);break
@@ -855,7 +923,7 @@ document.addEventListener('click',async e=>{
  case 'blank':stage=2;editLab();break
  case 'sort':state.rows.sort((a,b)=>(match(a.name,a.unit)?.group||'ZZ').localeCompare(match(b.name,b.unit)?.group||'ZZ','fr'));save();render();break
  case 'remove':state.rows.splice(i,1);save();render();break
- case 'next':if(labEditor){const changed=labHasChanges(),verified=$('#verified')?.checked;if(!flushLab())break;render();if(!changed&&verified&&$('#verified'))$('#verified').checked=true;if(changed){notice('Modification enregistrée. Confirmez à nouveau la vérification du bilan pour poursuivre.',true);break}}advance();break
+ case 'next-json':case 'next':e.preventDefault();if(labEditor){const changed=labHasChanges(),verified=$('#verified')?.checked;if(!flushLab())break;render();if(!changed&&verified&&$('#verified'))$('#verified').checked=true;if(changed){fieldProblem('#verified','Modification enregistrée. Confirmez à nouveau la vérification du bilan.');break}}advance({json:action==='next-json'});break
  case 'card':case 'json':await download(action==='card');break
  }
 })

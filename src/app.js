@@ -1,4 +1,5 @@
 import {catalog} from './catalog.js'
+import {renderPathologies,leavePathologies} from './pathology-ui.js'
 import {norm,match,parse,isValid,validObservation,reference,bundle,card,issuerCard,healthLink,hasHealthIdentity,analysisGroups,healthRows,isDifferentialPercent,compactAnalysisRows,exportRows} from './core.js'
 import {readFiles,previewPage} from './read.js'
 import {verifiedIssuer} from './signing-config.js'
@@ -66,7 +67,7 @@ function activateMode(vax){
  if(current===next)return
  save();sessions[current]=capture();restore(sessions[next]||initial(vax))
 }
-const routes={accueil:'accueil',home:'analyses',vaccin:'vaccins',help:'guide'}
+const routes={accueil:'accueil',home:'analyses',vaccin:'vaccins',pathologie:'pathologies',help:'guide'}
 let route='accueil'
 const routeFromHash=()=>{
  const next=location.hash.slice(1)
@@ -81,6 +82,7 @@ function navigate(next,{push=true}={}){
   window.scrollTo(0,0);return
  }
  if(next==='analyses'||next==='vaccins')activateMode(next==='vaccins')
+ if(route==='pathologies'&&next!==route)leavePathologies($('#page'))
  route=next
  if(push&&location.hash!=='#'+next){
   try{history.pushState(null,'','#'+next)}catch{location.hash=next}
@@ -123,6 +125,7 @@ function welcome(){
  <div class="module-grid" aria-label="Choisir le type de document">
  ${moduleCard('home','Analyses','Bilans sanguins, résultats biologiques et examens de laboratoire.','lab-module',false)}
  ${moduleCard('vaccin','Vaccins','Carnets, attestations de vaccination et étiquettes.','vax-module',true)}
+ <button class="module-card path-module" data-action="pathologie"><span class="module-icon">${icon('file')}</span><span class="module-body"><span class="module-title">Pathologies</span><span class="module-description">Maladies déclarées et symptômes réellement ressentis.</span><span class="module-link">Préparer un épisode${icon('right')}</span></span></button>
  </div>
  <div class="start-help"><span>Première utilisation ?</span>${btn('help','Suivre le guide interactif','link','right')}</div>`
 }
@@ -436,12 +439,12 @@ function render(top=false){
   if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')
  })
  $('#page').hidden=isTool;panel.hidden=!isTool;$('#steps').hidden=!isTool
- const titles={accueil:'Accueil',analyses:'Analyses',vaccins:'Vaccins',guide:'Guide'}
+ const titles={accueil:'Accueil',analyses:'Analyses',vaccins:'Vaccins',pathologies:'Pathologies',guide:'Guide'}
  document.title='BilanLocal · '+titles[route]
  if(!isTool){
    $('#intro').style.display='none'
    panel.replaceChildren();$('#steps').replaceChildren();prepared=null
-   $('#page').innerHTML=route==='guide'?guide():welcome()
+   if(route==='pathologies')renderPathologies($('#page'));else $('#page').innerHTML=route==='guide'?guide():welcome()
  }else{
    $('#page').replaceChildren()
    const vaccine=!!state.vax
@@ -932,8 +935,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 2.1.0-beta.1 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 2.1.0-beta.1 · Catalogue étendu et double lecture des PDF de vaccination (développement). Version 2.0.2 · Un seul bouton d’import de fichier. Version 2.0.1 · Apparence automatique, claire ou sombre et exemples de test fictifs. Version 2.0.0 · Ordre des catégories stable dans les deux modes de tri ; signature locale conservée. Version 1.9.7 · Navigation libre entre les lignes, vérification individuelle visible et tableau compact des vaccins. Version 1.9.6 · Progression globale de l’import, sans retour à zéro. Version 1.9.5 · Indices et interprétations du laboratoire, alertes liées à la lecture retenue. Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
+ about:()=>show('À propos',`<p>BilanLocal 2.1.0 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 2.1.0 · Catalogue étendu, double lecture des PDF de vaccination et essai d’import de pathologies et symptômes. Version 2.0.2 · Un seul bouton d’import de fichier. Version 2.0.1 · Apparence automatique, claire ou sombre et exemples de test fictifs. Version 2.0.0 · Ordre des catégories stable dans les deux modes de tri ; signature locale conservée. Version 1.9.7 · Navigation libre entre les lignes, vérification individuelle visible et tableau compact des vaccins. Version 1.9.6 · Progression globale de l’import, sans retour à zéro. Version 1.9.5 · Indices et interprétations du laboratoire, alertes liées à la lecture retenue. Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -966,13 +969,13 @@ document.addEventListener('click',async e=>{
  if(action==='close')return dialog.close()
  if(Object.hasOwn(info,action))return info[action]()
  if(busy)return
- if((labEditor||vaxEditor)&&['accueil','home','vaccin','help','reset','attention','sort','retryRead','doRetry','repair','more','chrono','vax-more'].includes(action)){
+ if((labEditor||vaxEditor)&&['accueil','home','vaccin','pathologie','help','reset','attention','sort','retryRead','doRetry','repair','more','chrono','vax-more'].includes(action)){
   if(!closeEditor())return
   // Retain the user's residual-text edits when closing the expanded row.
   if(action==='repair'&&$('#repair'))$('#repair').value=repairText
  }
  switch(action){
- case 'accueil':case 'home':case 'vaccin':case 'help':
+ case 'accueil':case 'home':case 'vaccin':case 'pathologie':case 'help':
   if(route===routes[action]&&(route==='analyses'||route==='vaccins')&&stage!==1){stage=1;render(true)}else navigate(routes[action]);break
  case 'guide-topic':if(guideState.topic!==b.dataset.topic){guideState.topic=b.dataset.topic;resetGuideExample();guideState.step=1;render();$('#page [data-topic="'+guideState.topic+'"]')?.focus({preventScroll:true})}break
  case 'guide-mode':if(guideState.mode!==b.dataset.mode){guideState.mode=b.dataset.mode;resetGuideExample();render();$('#page [data-mode="'+guideState.mode+'"]')?.focus({preventScroll:true})}break

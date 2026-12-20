@@ -572,3 +572,15 @@ label.validation-error{padding:7px}
 /* Keep the existing illustration legible against a subdued backdrop. */
 :root[data-theme=dark] .art ellipse{fill:#263a58}
 :root[data-theme=dark] .vax-results .lab-value small.lab-checked{color:var(--green)}
+
+/* Pathologies uses the same controls and theme as the existing modules. */
+.path-module .module-icon{color:var(--blue)}
+.path-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
+.path-chips button{font-size:13px;padding:7px 10px;min-height:40px}
+.path-panel input[aria-invalid=true],.path-panel select[aria-invalid=true]{border:2px solid #bd3950}
+.path-panel [data-days]:empty,.path-panel #path-error:empty{display:none}
+.path-panel .record{gap:10px}
+.path-panel .record .line{margin:0}
+.path-panel .health-box{display:grid;grid-template-columns:1fr}
+@media(min-width:721px){.path-module{grid-column:1/-1;min-height:120px}.bar{gap:5px}nav button{padding-inline:7px}.badge{padding-inline:9px}}
+@media(max-width:365px){nav button{font-size:12px;padding-inline:2px}}

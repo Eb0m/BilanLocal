@@ -618,10 +618,17 @@ function unsignedCard(fhirBundle,issuer,kid){
  if(fhirBundle.entry.length<2)throw Error('Aucun résultat codé disponible pour Santé.')
  const header=b64(bytes(JSON.stringify({alg:'ES256',zip:'DEF',kid})))
  const type=['https://smarthealth.cards#health-card']
- type.push('https://smarthealth.cards#'+(fhirBundle.entry[1].resource.resourceType==='Observation'?'laboratory':'immunization'))
- const first=fhirBundle.entry[1].resource
+ const resources=fhirBundle.entry.slice(1).map(e=>e.resource)
+ const laboratory=resources.every(r=>r.resourceType==='Observation'&&r.category?.some(c=>c.coding?.some(x=>x.system==='http://terminology.hl7.org/CodeSystem/observation-category'&&x.code==='laboratory')))
+ const immunization=resources.every(r=>r.resourceType==='Immunization')
+ if(laboratory)type.push('https://smarthealth.cards#laboratory')
+ if(immunization)type.push('https://smarthealth.cards#immunization')
+ // Conditions and subjective symptom observations use only the generic Health
+ // Card type; never masquerade as laboratory or vaccination records.
+ const first=resources[0]
  const date=first.effectiveDateTime||first.occurrenceDateTime
- const body={iss:issuer,nbf:Math.floor(Date.parse(date+'T00:00:00Z')/1000),vc:{type,credentialSubject:{fhirVersion:'4.0.1',fhirBundle}}}
+ const nbf=laboratory||immunization?Math.floor(Date.parse(date+'T00:00:00Z')/1000):Math.floor(Date.now()/1000)
+ const body={iss:issuer,nbf,vc:{type,credentialSubject:{fhirVersion:'4.0.1',fhirBundle}}}
  return header+'.'+b64(deflateSync(bytes(JSON.stringify(body))))
 }
 const signedCard=(unsigned,sig)=>({verifiableCredential:[unsigned+'.'+b64(new Uint8Array(sig))]})

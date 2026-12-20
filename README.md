@@ -173,3 +173,11 @@ La relecture est disponible pour les photos comme pour les PDF. Le bouton de rep
 ## Version 2.0.2 — import simplifié
 
 - Un seul bouton « Choisir un fichier » dans Analyses et Vaccins. Le sélecteur natif peut proposer l’appareil photo sur iPhone. Les formats, la sélection multiple et le glisser-déposer restent inchangés.
+
+## Version 2.1.0-beta.1 — bêta publique
+
+- Catalogue analyses : 145 codes LOINC distincts (123 en 2.0.2), dont 22 codes supplémentaires contrôlés dans les fiches du [référentiel LOINC](https://loinc.org/). Les correspondances exigent un libellé et une unité compatibles ; aucun choix arbitraire entre plusieurs codes. Les correspondances de ce catalogue de biologie sanguine ne sont ni une liste exhaustive des analyses ni une garantie de reconnaissance dans Apple Santé.
+- Catalogue vaccinal : 63 noms commerciaux, codes CVX VRS corrigés et trois noms commerciaux du vaccin Mpox associés au code CVX 206, d’après les [référentiels CDC](https://www.cdc.gov/iis/code-sets/index.html). La présence au catalogue ne garantit ni l’administration ni l’acceptation par Santé.
+- Vaccins : double lecture texte PDF / OCR systématique, recadrage des marges noires confirmées, différences de lecture à vérifier sur la ligne. Une date d’administration ne sera jamais déduite d’une date de péremption ni d’une seconde lecture contradictoire. Une autre vaccination ne sera proposée que si le produit et sa date apparaissent explicitement, avec contrôle humain.
+- 86 tests automatisés avec données fictives. Les nouvelles correspondances et les parcours OCR de vaccination restent à vérifier sur un iPhone réel avant de déclarer cette version stable. Pour un essai, comparer un document existant à la version précédente, puis vérifier les données proposées par Santé avant de confirmer l’ajout. Ne pas importer de données fictives dans un vrai dossier de santé. Aucun module Pathologies ou Traitements n’est ajouté en l’absence d’un parcours d’import vers Santé vérifié.
+- Pas de données personnelles, aucun changement de signature, aucune requête réseau supplémentaire.

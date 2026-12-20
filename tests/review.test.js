@@ -104,3 +104,15 @@ test('Vaccins : seules les incertitudes de lecture sont acquittables, pas les ch
  assert.deepEqual(vaccineFlags(normal,[normal],[],'2026-12-20'),[])
  assert.equal(vaccineAcknowledged(normal,[normal],[],'2026-12-20'),false)
 })
+
+import {analysisReviewSections} from '../src/review.js'
+test('Le tri par priorité conserve l’ordre des catégories et toutes les mesures',()=>{
+ const rows=parse('Hémoglobine 13,2 g/dL (11-15)\nRecherche Antigène HBs NEGATIVE\nCRP 2 mg/L (<5)\nRecherche anticorps anti-HCV NEGATIF').rows
+ assert.equal(rows.length,4)
+ const flags=new Map(rows.map((r,i)=>[r,i===1?['Lecture à vérifier']:[]]))
+ const normal=analysisReviewSections(rows,flags),priority=analysisReviewSections(rows,flags,true)
+ assert.deepEqual(normal.map(([category])=>category),['Hémogramme','Sérologies et PCR','Inflammation'])
+ assert.deepEqual(priority.map(([category])=>category),['À vérifier en priorité','Hémogramme','Sérologies et PCR','Inflammation'])
+ assert.deepEqual(priority.map(([,items])=>items.map(g=>g.index)),[[1],[0],[3],[2]])
+ assert.deepEqual(priority.flatMap(([,items])=>items.map(g=>g.index)).sort((a,b)=>a-b),[0,1,2,3])
+})

@@ -166,3 +166,15 @@ La relecture est disponible pour les photos comme pour les PDF. Le bouton de rep
 - Fermeture d’une ligne ou changement de ligne sans confirmation automatique de la lecture ; les modifications valides sont enregistrées, les alertes restent jusqu’à une vérification explicite. Annuler abandonne la modification.
 - Mention verte « Vérifié manuellement » uniquement après une confirmation individuelle applicable aux données exactes, et jamais sur une ligne encore incertaine.
 - Vaccins : identité en haut, tableau compact trié par date ou priorité, édition dépliable, document original et détails d’import repliés, validation guidée de la date réelle. Aucun changement de moteur OCR, de catalogue ou de format d’export.
+
+## Version 2.0.0 — ordre des catégories stabilisé
+
+- L'ordre relatif des catégories reste stable lorsque les lignes à vérifier sont remontées.
+- La signature locale existante reste le seul mode accessible ; aucun service externe, aucune modification du moteur OCR ni de l’export clinique.
+- 77 tests automatisés réussis, dont le nouveau test de tri. L’acceptation effective des cartes relève toujours d’Apple Santé.
+
+### Signature vérifiable — développement préparatoire, désactivé
+
+- Le code préparatoire est conservé pour une version ultérieure. Le choix de signature ne sera affiché que lorsque `src/signing-config.js` contient l’URL d’un émetteur opérationnel. La signature hors ligne sera le mode par défaut. L’utilisateur devra choisir l’option en ligne explicitement pour chaque préparation. Aucun basculement silencieux en cas d’échec.
+- Le navigateur prépare entièrement la carte, télécharge la clé publique de l'émetteur (`GET /.well-known/jwks.json`), puis transmet uniquement `{digest,kid}` (`POST /sign` HTTPS, corps JSON). Digest : SHA-256 du JWS à signer, encodé en base64url sans remplissage. Le signataire retourne `{signature,kid}` ; signature ECDSA ES256 du **digest**, sans le hacher une seconde fois, au format JOSE R||S (64 octets). Le navigateur vérifie la signature avec la clé publique avant de permettre l'export. Le service ne reçoit pas les documents, résultats ni identité ; il reçoit les métadonnées réseau habituelles, dont l'adresse IP.
+- Le service doit conserver une clé privée durable et protégée, publier seulement la clé publique P-256 (alg ES256, use sig, kid empreinte JWK RFC 7638), limiter les abus et ne jamais journaliser les corps des requêtes. Préserver les anciennes clés publiques en cas de rotation. Ne pas utiliser un émetteur tiers sans autorisation. L'émetteur atteste uniquement l'intégrité de la carte personnelle, pas son exactitude médicale : Apple Santé décide de la vérification et de l'affichage du badge vert. Aucun service en production ni test Apple Santé n'a encore été réalisé pour ce parcours.

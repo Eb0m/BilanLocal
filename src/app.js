@@ -1,8 +1,9 @@
 import {catalog} from './catalog.js'
-import {norm,match,parse,isValid,validObservation,reference,bundle,card,healthLink,hasHealthIdentity,analysisGroups,healthRows,isDifferentialPercent,compactAnalysisRows,exportRows} from './core.js'
+import {norm,match,parse,isValid,validObservation,reference,bundle,card,issuerCard,healthLink,hasHealthIdentity,analysisGroups,healthRows,isDifferentialPercent,compactAnalysisRows,exportRows} from './core.js'
 import {readFiles,previewPage} from './read.js'
+import {verifiedIssuer} from './signing-config.js'
 import {createImportProgress} from './import-progress.js'
-import {attachSources,analysisFlags,acknowledgeAnalysis,canAcknowledgeAnalysis,analysisAcknowledged,vaccineFlags,vaccineAcknowledged,canAcknowledgeVaccine,acknowledgeVaccine,analysisKey,mergeReread,mergeRepair} from './review.js'
+import {attachSources,analysisFlags,acknowledgeAnalysis,canAcknowledgeAnalysis,analysisAcknowledged,analysisReviewSections,vaccineFlags,vaccineAcknowledged,canAcknowledgeVaccine,acknowledgeVaccine,analysisKey,mergeReread,mergeRepair} from './review.js'
 import {vaccines,matchVaccine,vnorm,blankShot,vaccineDate,parseVaccinations} from './vaccines.js'
 const $=s=>document.querySelector(s),panel=$('#panel'),dialog=$('#modal')
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
@@ -29,6 +30,7 @@ const input=(k,t,v,ph='',type='text')=>`<label>${t}<input name="${k}" type="${ty
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)
 const empty=()=>({person:{name:'',family:'',given:'',gender:'',birth:''},date:'',rows:[],vax:null})
 const key='BilanLocal.v1',vaxKey='BilanLocal.vax.v1'
+let signingRequest=null
 let prepared=null,readingNotes=[],replayFiles=[],sourcePages=[],activeSource=0
 let labEditor=null,labPriority=false,vaxEditor=null,vaxPriority=false
 const freshEntry=()=>({query:'',index:null,name:'',value:'',unit:'',ref:''})
@@ -156,7 +158,7 @@ function guideFinish(){
  const v=guideVaccine()
  return `<div class="guide-step-content"><h2>Ajouter à Apple Santé</h2><p>Sur iPhone, touchez le bouton d’ajout de la carte, puis confirmez dans Santé.</p>
  <div class="guide-preview guide-health"><span class="transfer-heart" aria-hidden="true">♥</span><div><h3>${v?'Vaccination':'Résultat de laboratoire'}</h3><span class="small">Carte de démonstration · aucune donnée réelle</span></div><div class="guide-health-action">${guideState.simulated?'<div class="good">'+icon('check')+'Simulation terminée. Aucune donnée n’a été envoyée à Santé.</div>':btn('guide-simulate','Simuler l’ajout à Santé','main','plus')}</div></div>
- <p class="small">La carte réelle est signée localement, mais n’est pas un certificat médical. iOS peut refuser l’import. Le partage de la carte et le JSON restent disponibles en secours.</p>
+ <p class="small">La carte réelle est signée localement par défaut, mais n’est pas un certificat médical. iOS peut refuser l’import. Le partage de la carte et le JSON restent disponibles en secours.</p>
  <div class="actions guide-actions">${btn('guide-prev','Précédent','secondary')}${btn('guide-start',draftIn(v)?'Reprendre mon brouillon':v?'Ouvrir Vaccins':'Ouvrir Analyses','main','right')}</div></div>`
 }
 function guide(){
@@ -423,6 +425,7 @@ function advanceVaccines({json=false}={}){
  stage=3;save();render(true)
 }
 function render(top=false){
+ signingRequest?.abort();signingRequest=null
  clearPreviews(panel)
  notice('')
  const isTool=route==='analyses'||route==='vaccins'
@@ -671,18 +674,7 @@ function labGroupRow(g,flags){
 }
 function labResults(flags){
  const {groups,missingAbsolute}=analysisGroups(state.rows)
- const sections=new Map()
- for(const group of groups){
-  const label=labPriority&&(flags.get(state.rows[group.index])||[]).length?'À vérifier en priorité':group.category
-  if(!sections.has(label))sections.set(label,[])
-  sections.get(label).push(group)
- }
- for(const orphan of missingAbsolute){
-  const label=labPriority?'À vérifier en priorité':'Formule leucocytaire'
-  if(!sections.has(label))sections.set(label,[])
-  sections.get(label).push({...orphan,missing:true})
- }
- const ordered=[...sections.entries()].sort(([a],[b])=>a==='À vérifier en priorité'?-1:b==='À vérifier en priorité'?1:0)
+ const ordered=analysisReviewSections(state.rows,flags,labPriority)
  return `<div class="lab-results">
  <div class="lab-table-head"><span>Analyse</span><span>Résultat</span><span>Référence</span><button class="lab-edit-button" data-action="blank" aria-label="Ajouter une analyse au tableau">${icon('plus')}</button></div>
  ${ordered.map(([category,group])=>`<section class="lab-category"><h3>${esc(category)} <span>${group.length}</span></h3>${group.map(g=>g.missing?labMissingRow(g):labGroupRow(g,flags)).join('')}</section>`).join('')}
@@ -814,6 +806,7 @@ panel.oninput=e=>{
  if(draft&&k&&labEditor){labEditor.drafts[Number(draft.dataset.labDraft)][k]=el.value;return}
  if(el.dataset.entry){entry[el.dataset.entry]=el.value;return}
  if(state.vax&&k&&el.closest('#vax-entry')){vEntry[k]=el.value;if(k==='name'){vaccineChoices();el.closest('#vax-entry').querySelector('.vax-target').textContent=matchVaccine(el.value)?.targets||''}return}
+ if(k==='signature-mode')return
  const shot=el.closest('[data-vax-draft]');if(shot&&k&&vaxEditor){vaxEditor.draft[k]=el.value;if(k==='name')shot.querySelector('.vax-target').textContent=matchVaccine(el.value)?.targets||'';return}
  if(!k)return
  if(k==='date')state.date=el.value
@@ -825,6 +818,7 @@ panel.oninput=e=>{
  refreshFlags();save()
 }
 panel.onchange=e=>{
+ if(e.target.name==='signature-mode'&&e.target.checked&&stage===3){prepareHealthCard(e.target.value);return}
  if(e.target.dataset.entry){entry[e.target.dataset.entry]=e.target.value;return}
  if(e.target.id==='remember'||e.target.id==='identity'){
   remember=$('#remember').checked
@@ -864,7 +858,6 @@ function finish(){
  const eligible=hasHealthIdentity(state.person)&&(state.vax?vaccinesCount()>0:count>0)
  prepared=null
  panel.dataset.exportVersion=String(Number(panel.dataset.exportVersion||0)+1)
- const version=panel.dataset.exportVersion
  panel.innerHTML=`<div class="stack"><div class="line"><h2>Ajouter à Apple Santé</h2>${btn('return','Modifier','link','edit')}</div>
  <p>${esc(state.vax?vaccinesCount()+' vaccination(s)':count+' résultat(s) compatible(s)')} · ${esc(state.vax?[...new Set(state.vax.shots.map(s=>s.date.split('-').reverse().join('/')))].join(', '):state.date.split('-').reverse().join('/'))}</p>
  ${demo?'<div class="warn">Exemple fictif. Ne l’ajoutez pas à votre dossier.</div>':''}
@@ -872,21 +865,43 @@ function finish(){
  ${uncoded.length?'<div class="warn">'+uncoded.length+' ligne(s) sans code LOINC ne seront pas ajoutées à la carte Santé. Elles restent dans le JSON.<details><summary>Voir les lignes concernées</summary><ul>'+uncoded.map(r=>'<li>'+esc(r.name+' · '+r.unit)+'</li>').join('')+'</ul></details></div>':''}
  ${state.vax?'<div class="warn">Carte personnelle non certifiée. La compatibilité avec Santé des vaccins autres que la COVID-19 et des déclarations personnelles doit être vérifiée sur iPhone. Les vaccins sans code reconnu sont conservés sans code inventé.</div>':''}
  <div class="health-box"><div class="health-symbol" aria-hidden="true">♥</div><div><h3>Transfert direct sur iPhone</h3><p class="small">Aucun passage par les téléchargements. Santé vous demandera de confirmer l’ajout.</p></div>
+ ${eligible&&verifiedIssuer&&!demo?`<fieldset class="signature-choice"><legend>Signature de la carte</legend>
+ <label class="signature-option"><input type="radio" name="signature-mode" value="local" checked><span><strong>Hors ligne</strong><small>100 % locale · émetteur non vérifiable publiquement</small></span></label>
+ <label class="signature-option"><input type="radio" name="signature-mode" value="verified"><span><strong>Vérifiable en ligne</strong><small>Seule l’empreinte cryptographique est envoyée au service de signature (qui voit aussi votre adresse IP).</small></span></label>
+ </fieldset>`:''}
  <div id="handoff" role="status" aria-live="polite">${eligible?'<p>Signature locale en cours…</p>':'<p class="small">Complétez les informations manquantes ci-dessus.</p>'}</div>
- <p class="small">Carte personnelle signée localement, sans certification d’un laboratoire. iOS peut la signaler comme non vérifiée ou refuser l’import. Le transfert direct des résultats reste expérimental.</p></div>
+ <p class="small">Carte personnelle, non certifiée par un laboratoire. ${verifiedIssuer?'Une signature vérifiable atteste seulement de son intégrité et de son émetteur.':'Signée localement, sans vérification publique de son émetteur.'} Santé décide de la vérification et de l’import.</p></div>
  <details><summary>Autres formats et solutions</summary><p class="small">Pour sauvegarder une copie ou si Santé n’ouvre pas le lien direct.</p><div class="grid">${btn('card','Partager ou enregistrer la carte','secondary','down')}${btn('json','Exporter les résultats en JSON','secondary','down')}</div></details>
  <div class="line">${btn('privacy','Confidentialité','link','shield')}${btn('reset','Effacer et recommencer','danger','trash')}</div></div>`
  if(!eligible){if(!state.vax&&!count)$('#handoff').textContent='Aucun résultat sélectionnable pour la carte Santé. Le JSON des résultats reste disponible.';$('[data-action=card]').disabled=true;return}
+ prepareHealthCard('local')
+}
+async function prepareHealthCard(mode){
+ if(stage!==3||!$('#handoff')||!hasHealthIdentity(state.person)||mode==='verified'&&(!verifiedIssuer||demo))return
+ signingRequest?.abort()
+ const controller=new AbortController()
+ signingRequest=controller
+ const version=panel.dataset.exportVersion
+ const current=()=>stage===3&&panel.dataset.exportVersion===version&&signingRequest===controller&&!!$('#handoff')
+ prepared=null
  $('[data-action=card]').disabled=true
+ $('#handoff').textContent=mode==='verified'?'Signature vérifiable en cours…':'Signature locale en cours…'
  const snap=bundle(state,{health:true})
- card(snap).then(data=>{
-   if(stage!==3||panel.dataset.exportVersion!==version||!$('#handoff'))return
+ const timeout=setTimeout(()=>controller.abort(),15000)
+ try{
+   const data=await (mode==='verified'?issuerCard(snap,verifiedIssuer,{signal:controller.signal}):card(snap))
+   if(!current())return
+   if(controller.signal.aborted)throw Error('La signature a expiré.')
    prepared=data
    const url=healthLink(data.verifiableCredential[0])
    $('#handoff').innerHTML=url.length<=60000?`<a id="health-add" class="main health-add" href="${esc(url)}" rel="noreferrer">${icon('plus')}Ajouter à Apple Santé</a><p class="small">Sur l’iPhone, touchez le bouton puis confirmez dans Santé. Sur ordinateur ou Android, ouvrez BilanLocal sur votre iPhone.</p>`:'<p class="warn">Carte trop volumineuse pour un lien direct. Partagez la carte par les autres formats ou préparez plusieurs petits bilans.</p>'
    $('[data-action=card]').disabled=false
- }).catch(e=>{if(stage===3&&panel.dataset.exportVersion===version&&$('#handoff'))$('#handoff').textContent=e.message||'La signature locale a échoué.'})
+ }catch{
+   if(!current())return
+   $('#handoff').innerHTML=mode==='verified'?'<p class="warn">La signature vérifiable est indisponible. Réessayez ou choisissez la signature hors ligne.</p>'+btn('sign-retry','Réessayer','secondary'):'<p class="warn">La signature locale a échoué. Réessayez.</p>'+btn('sign-retry','Réessayer','secondary')
+ }finally{clearTimeout(timeout)}
 }
+
 async function download(shc){
  try{
   const data=shc?prepared:bundle(state)
@@ -908,7 +923,7 @@ const info={
  ocrInfo:()=>show(state.vax?'Vos vaccins restent sur cet appareil':'Vos analyses restent sur cet appareil',`<div class="good">${icon('shield')}Tesseract.js 6.0.1 · Reconnaissance optique locale</div><p>Le moteur et son modèle sont intégrés à BilanLocal. Aucun fichier ni résultat n’est envoyé à un serveur d’IA pendant la lecture. Aucun compte n’est nécessaire.</p><h3>Quelle IA lit le document ?</h3><p>Tesseract utilise un réseau neuronal LSTM entraîné à reconnaître les caractères. Le modèle français est inclus dans BilanLocal et s’exécute dans votre navigateur, sans ChatGPT, Ollama ou API distante.</p><h3>Et les PDF ?</h3><p>Pour les bilans, PDF.js récupère le texte de chaque page et Tesseract analyse aussi son rendu visuel en haute résolution. Cette double lecture est automatique. Le rendu peut être privilégié si le texte intégré est incomplet ou si le PDF contient une image. Si les valeurs diffèrent, comparez les deux lectures au document original. Pour les vaccins, la lecture optique est déclenchée si le texte est incomplet. Si la lecture est incomplète, différentes segmentations des lignes et colonnes ainsi qu’une relecture ciblée sont utilisées. Les divergences sont signalées. Pour les analyses, vous pouvez relire le document depuis l’écran de vérification. BilanLocal associe ensuite les informations à son catalogue avec des règles locales. Pour les vaccins, seules les dates explicitement identifiées comme dates de vaccination sont reprises. Les étiquettes et dates incertaines doivent être complétées manuellement.</p><h3>Ce que le moteur ne fait pas</h3><p>Il n’interprète pas vos résultats médicaux et peut mal lire certains caractères, unités ou colonnes. Vérifiez le bilan avant l’ajout. La lecture est gratuite et fonctionne hors ligne une fois la page chargée.</p>`),
 
  privacy:()=>show('Traitement local',`<div class="good">${icon('shield')}Lecture, vérification et création des fichiers sur cet appareil.</div>
- <h3>Que voit l’hébergeur ?</h3><p>Il reçoit les requêtes de chargement et de mise à jour de l’application, dont votre adresse IP. Le code de BilanLocal ne transmet ni document ni résultat. Les outils de lecture sont intégrés. Aucun traceur ni publicité. Le lien d’ajout utilise le fragment d’URL (après #) : le navigateur ne transmet pas les résultats au serveur HTTP d’Apple. Santé reçoit la carte et peut vérifier son émetteur selon ses propres règles.</p>
+ <h3>Que voit l’hébergeur ?</h3><p>Il reçoit les requêtes de chargement et de mise à jour de l’application, dont votre adresse IP. ${verifiedIssuer?'BilanLocal ne transmet ni document, ni identité, ni résultat au service de signature. Si vous choisissez une signature vérifiable en ligne, seule l’empreinte SHA-256 de la carte et l’identifiant de la clé sont envoyés à l’émetteur, qui reçoit aussi votre adresse IP. La signature hors ligne reste le choix par défaut.':'BilanLocal ne transmet ni document, ni identité, ni résultat à un serveur. La signature est générée sur cet appareil.'} Les outils de lecture sont intégrés. Aucun traceur ni publicité. Le lien d’ajout utilise le fragment d’URL (après #) : le navigateur ne transmet pas les résultats au serveur HTTP d’Apple. Santé reçoit la carte et peut vérifier son émetteur selon ses propres règles.</p>
  <h3>Faites le test</h3><p>${offline?'Le mode hors ligne est prêt.':'Gardez la page ouverte une fois chargée.'} Activez le mode avion, importez un exemple et préparez-le sans vous reconnecter. L’ouverture et la vérification dans Santé dépendent d’iOS.</p>
  <h3>Ce qui reste sur l’appareil</h3><p>Le document et ses aperçus restent en mémoire uniquement pendant la session. Par défaut, aucun brouillon n’est sauvegardé par l’app. Si vous activez la mémoire locale, le brouillon reste en clair dans ce navigateur jusqu’à son effacement. Les autres pages du même domaine peuvent y avoir accès.</p>
  <p>Les extensions, claviers connectés, traductions, sauvegardes système, services d’IA externes et destinations d’export ont leurs propres règles. « Effacer » ne supprime pas les fichiers téléchargés.</p>`),
@@ -916,8 +931,8 @@ const info={
  <h3>iPhone ou iPad</h3><p>Ouvrez la version web dans Safari. Dans Partager, choisissez « Sur l’écran d’accueil », puis Ajouter.</p>
  <h3>Android</h3><p>Dans le menu de Chrome, choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
  <h3>Ordinateur</h3><p>Ouvrez la version web ou le fichier HTML autonome dans un navigateur récent. Pour installer l’application web, utilisez HTTPS ou localhost.</p>`),
- about:()=>show('À propos',`<p>BilanLocal 1.9.7 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
- <h3>Historique</h3><p>Version 1.9.7 · Navigation libre entre les lignes, vérification individuelle visible et tableau compact des vaccins. Version 1.9.6 · Progression globale de l’import, sans retour à zéro. Version 1.9.5 · Indices et interprétations du laboratoire, alertes liées à la lecture retenue. Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
+ about:()=>show('À propos',`<p>BilanLocal 2.0.0 · Application indépendante en français, inspirée de LabCard de Jakub Misiura. Aucun lien avec Apple ni avec un laboratoire.</p>
+ <h3>Historique</h3><p>Version 2.0.0 · Ordre des catégories stable dans les deux modes de tri ; signature locale conservée. Version 1.9.7 · Navigation libre entre les lignes, vérification individuelle visible et tableau compact des vaccins. Version 1.9.6 · Progression globale de l’import, sans retour à zéro. Version 1.9.5 · Indices et interprétations du laboratoire, alertes liées à la lecture retenue. Version 1.9.4 · Sérologies, bornes de référence et validation guidée. Version 1.9.3 · Vérification individuelle et lecture des captures optimisée. Version 1.9.2 · Corrections OCR contextualisées et sauvegarde des lignes en changeant de résultat. Version 1.9.1 · Vérification simplifiée et lecture complémentaire des colonnes. Version 1.9.0 · Bilan compact et concentrations prioritaires. Version 1.8.3 · Lecture robuste et relecture des photos. Version 1.8.2 · Lecture des tableaux, antériorités et vérification OCR ciblée. Version 1.8.1 · Hémogrammes, formule leucocytaire et alertes ciblées. Version 1.8 · Aperçu des documents et contrôle de lecture local. Version 1.6.1 · Espacement du logo. Version 1.6 · Nouvel accueil, guide interactif avec exemple fictif, et en-tête stable dans les trois modes d’import.</p>
  <p>Contient des codes LOINC® © Regenstrief Institute, Inc. LOINC est une marque déposée de Regenstrief Institute, Inc. Les libellés courts sont ceux de BilanLocal. UCUM · HL7® FHIR® R4 · SMART Health Cards © Boston Children’s Hospital (CC BY 4.0).</p>
  <details><summary>Logiciels intégrés</summary><p>PDF.js, Tesseract.js, Tesseract.js Core, données françaises Tesseract, fflate.</p><pre>${esc(LICENSES)}</pre></details>`),
  prompt:()=>show('Transcription avec votre IA',`<p>Utilisez de préférence un modèle hors ligne. Si vous envoyez un document à une IA en ligne, il quitte votre appareil. BilanLocal ne contacte aucun service d’IA.</p><textarea id="prompt" readonly>${esc(state.vax?vaccinePrompt:promptText)}</textarea>${btn('copy','Copier la consigne','main','paste')}`)
@@ -1030,6 +1045,7 @@ document.addEventListener('click',async e=>{
  case 'sort':state.rows.sort((a,b)=>(match(a.name,a.unit)?.group||'ZZ').localeCompare(match(b.name,b.unit)?.group||'ZZ','fr'));save();render();break
  case 'remove':state.rows.splice(i,1);save();render();break
  case 'next-json':case 'next':e.preventDefault();if(labEditor||vaxEditor){const changed=editorHasChanges(),verified=$('#verified')?.checked;if(!flushEditor())break;render();if(!changed&&verified&&$('#verified'))$('#verified').checked=true;if(changed){fieldProblem('#verified','Modification enregistrée. Confirmez à nouveau la vérification du bilan.');break}}advance({json:action==='next-json'});break
+ case 'sign-retry':prepareHealthCard($('input[name=signature-mode]:checked')?.value||'local');break
  case 'card':case 'json':await download(action==='card');break
  }
 })

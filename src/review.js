@@ -1,4 +1,4 @@
-import {match,norm,isValid,validObservation,isReadableReference,metricKey,isDifferentialPercent,readingCandidate} from './core.js'
+import {match,norm,isValid,validObservation,isReadableReference,metricKey,isDifferentialPercent,readingCandidate,analysisGroups} from './core.js'
 import {matchVaccine,vnorm,vaccineDate} from './vaccines.js'
 // A source is linked only when the exact extracted line(s) occur on a page.
 // Multiple occurrences remain explicitly ambiguous, never assigned by guess.
@@ -10,6 +10,20 @@ export function attachSources(entries,pages,offset=0){
   return {...row,sourceRefs}
  })
 }
+// Establish the order from the entire document before moving flagged rows.
+ // Switching priority mode never changes the relative order of categories.
+export function analysisReviewSections(rows,flags,priority=false){
+ const {groups,missingAbsolute}=analysisGroups(rows)
+ const categories=new Map(),urgent=[]
+ const entries=[...groups,...missingAbsolute.map(g=>({...g,category:'Formule leucocytaire',missing:true}))].sort((a,b)=>a.index-b.index)
+ for(const g of entries){
+  if(!categories.has(g.category))categories.set(g.category,[])
+  if(priority&&(g.missing||flags.get(rows[g.index])?.length))urgent.push(g)
+  else categories.get(g.category).push(g)
+ }
+ return [...(urgent.length?[['À vérifier en priorité',urgent]]:[]),...[...categories].filter(([,items])=>items.length)]
+}
+
 export const analysisKey=metricKey
 const sameAnalysis=(a,b)=>analysisKey(a)===analysisKey(b)
 export function sourceFlags(row,pages){

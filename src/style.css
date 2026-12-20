@@ -496,3 +496,12 @@ label.validation-error{padding:7px}
  .vax-results .lab-table-head,.vax-results .lab-row{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,.68fr) 40px}
  .vax-results .vax-date{font-size:12px}
 }
+
+.signature-choice{grid-column:1/-1;margin:4px 0;padding:0;border:0;min-width:0;display:grid;gap:6px}
+.signature-choice legend{font-weight:650;font-size:15px;margin-bottom:6px}
+.signature-option{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--edge);background:white;border-radius:12px;cursor:pointer}
+.signature-option:has(input:checked){border-color:var(--blue);background:#eff4ff}
+.signature-option input[type=radio]{appearance:auto;width:20px;height:20px;min-height:20px;flex:none;margin:1px 0 0;padding:0;accent-color:var(--blue)}
+.signature-option span{display:grid;gap:2px;min-width:0}
+.signature-option small{font-weight:400;line-height:1.35}
+.signature-option.unavailable{opacity:.6;cursor:not-allowed}

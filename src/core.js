@@ -612,22 +612,49 @@ function b64(arr){
 export const offlineIssuer='https://eb0m.github.io/BilanLocal/offline'
 export const healthLink=jws=>'https://redirect.health.apple.com/SMARTHealthCard/#'+Array.from(jws,c=>String(c.charCodeAt(0)-45).padStart(2,'0')).join('')
 export const hasHealthIdentity=p=>!!(p.family?.trim()&&p.given?.trim()&&vaccineDate(p.birth))
-export async function card(fhirBundle){
- const subtle=globalThis.crypto.subtle
- if(!subtle)throw Error('Ouvrez BilanLocal via HTTPS, localhost ou le fichier autonome pour activer la signature locale.')
- const keys=await subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify'])
- const {crv,kty,x,y}=await subtle.exportKey('jwk',keys.publicKey)
- const kid=b64(new Uint8Array(await subtle.digest('SHA-256',bytes(JSON.stringify({crv,kty,x,y})))))
- const header=b64(bytes(JSON.stringify({alg:'ES256',zip:'DEF',kid})))
+const es256={name:'ECDSA',hash:'SHA-256'}
+const thumbprint=async ({crv,kty,x,y})=>b64(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes(JSON.stringify({crv,kty,x,y})))))
+function unsignedCard(fhirBundle,issuer,kid){
  if(fhirBundle.entry.length<2)throw Error('Aucun résultat codé disponible pour Santé.')
+ const header=b64(bytes(JSON.stringify({alg:'ES256',zip:'DEF',kid})))
  const type=['https://smarthealth.cards#health-card']
  type.push('https://smarthealth.cards#'+(fhirBundle.entry[1].resource.resourceType==='Observation'?'laboratory':'immunization'))
  const first=fhirBundle.entry[1].resource
  const date=first.effectiveDateTime||first.occurrenceDateTime
- const body={iss:offlineIssuer,nbf:Math.floor(Date.parse(date+'T00:00:00Z')/1000),vc:{type,credentialSubject:{fhirVersion:'4.0.1',fhirBundle}}}
- const unsigned=header+'.'+b64(deflateSync(bytes(JSON.stringify(body))))
- const alg={name:'ECDSA',hash:'SHA-256'}
- const sig=await subtle.sign(alg,keys.privateKey,bytes(unsigned))
- if(!await subtle.verify(alg,keys.publicKey,sig,bytes(unsigned)))throw Error('Signature locale incorrecte.')
- return {verifiableCredential:[unsigned+'.'+b64(new Uint8Array(sig))]}
+ const body={iss:issuer,nbf:Math.floor(Date.parse(date+'T00:00:00Z')/1000),vc:{type,credentialSubject:{fhirVersion:'4.0.1',fhirBundle}}}
+ return header+'.'+b64(deflateSync(bytes(JSON.stringify(body))))
+}
+const signedCard=(unsigned,sig)=>({verifiableCredential:[unsigned+'.'+b64(new Uint8Array(sig))]})
+export async function card(fhirBundle){
+ const subtle=globalThis.crypto?.subtle
+ if(!subtle)throw Error('Ouvrez BilanLocal via HTTPS, localhost ou le fichier autonome pour activer la signature locale.')
+ const keys=await subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify'])
+ const kid=await thumbprint(await subtle.exportKey('jwk',keys.publicKey))
+ const unsigned=unsignedCard(fhirBundle,offlineIssuer,kid)
+ const sig=await subtle.sign(es256,keys.privateKey,bytes(unsigned))
+ if(!await subtle.verify(es256,keys.publicKey,sig,bytes(unsigned)))throw Error('Signature locale incorrecte.')
+ return signedCard(unsigned,sig)
+}
+// Optional online signer. The caller must choose a fixed, controlled HTTPS
+// issuer and obtain user consent before asking for a signature. No FHIR
+// resource, document, timestamp, or patient name is sent to the signer.
+export async function issuerCard(fhirBundle,issuer,{fetcher=globalThis.fetch,signal}={}){
+ const u=new URL(issuer)
+ if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.href.replace(/\/$/,'')!==issuer||issuer===offlineIssuer)throw Error('Émetteur HTTPS invalide.')
+ const options={cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal}
+ const publicResponse=await fetcher(issuer+'/.well-known/jwks.json',options)
+ if(!publicResponse.ok)throw Error('La clé publique de signature est indisponible.')
+ const jwks=await publicResponse.json()
+ const key=jwks.keys?.[0]
+ if(!key||key.kty!=='EC'||key.crv!=='P-256'||key.use!=='sig'||key.alg!=='ES256'||'d' in key||key.kid!==await thumbprint(key))throw Error('Clé publique de signature invalide.')
+ const pub=await crypto.subtle.importKey('jwk',key,{name:'ECDSA',namedCurve:'P-256'},false,['verify'])
+ const unsigned=unsignedCard(fhirBundle,issuer,key.kid)
+ const digest=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes(unsigned))))
+ const response=await fetcher(issuer+'/sign',{...options,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({digest,kid:key.kid})})
+ if(!response.ok)throw Error('Le service de signature est indisponible.')
+ const {signature,kid}=await response.json()
+ if(kid!==key.kid||typeof signature!=='string'||!/^[-_A-Za-z0-9]{86}$/.test(signature))throw Error('Réponse de signature invalide.')
+ const sig=Uint8Array.from(atob(signature.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))
+ if(sig.length!==64||b64(sig)!==signature||!await crypto.subtle.verify(es256,pub,sig,bytes(unsigned)))throw Error('La signature de l’émetteur n’a pas pu être vérifiée.')
+ return signedCard(unsigned,sig)
 }

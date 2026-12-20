@@ -8,7 +8,7 @@ const issuer='https://sign.example.test'
 const date='2025-02-02'
 const fixture={
  date,person:{given:'Exemple',family:'Fictif',birth:'1990-01-01'},
- rows:[{name:'Hémoglobine',value:'13,2',unit:'g/dL',ref:'11,7-15'}]
+ rows:[{name:'Hémoglobine',value:'14,6',unit:'g/dL',ref:'12,2-16,4'}]
 }
 const fhir=bundle(fixture,{health:true})
 const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'})

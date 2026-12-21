@@ -1,7 +1,7 @@
 import {createWorker} from 'tesseract.js'
 import {gunzipSync} from 'fflate'
-import {combinePageReadings,reconcilePdfPage,parse,metricKey,match,reference,analysisGroups,isDifferentialPercent,isReadableReference,readingCandidate} from './core.js'
-import {combineVaccineReadings} from './vaccines.js'
+import {combinePageReadings,reconcilePdfPage,parse,metricKey,match,reference,analysisGroups,isDifferentialPercent,isReadableReference,readingCandidate,needsOpticalRead} from './core.js'
+import {combineVaccineReadings,needsVaccineOptical} from './vaccines.js'
 import {pdfTextLines as lines} from './pdf-layout.js'
 import {letterboxBounds} from './image-layout.js'
 const data=/*BINARY*/{}
@@ -63,6 +63,7 @@ const incompleteCBC=text=>{
 
 export async function readFiles(files,progress,force,vaccine=false){
  const combine=vaccine?combineVaccineReadings:combinePageReadings
+ const needs=vaccine?needsVaccineOptical:needsOpticalRead
  let worker,workerPath,doc
  const results=[],notes=[],pages=[]
  let hasPdf=false
@@ -366,7 +367,7 @@ export async function readFiles(files,progress,force,vaccine=false){
              text=combined.text
              pageNotes.push(...combined.notes,...(recognized.notes||[]));issues.push(...(combined.issues||[]),...(recognized.issues||[]));agreements.push(...(combined.agreements||[]),...(recognized.agreements||[]))
            }catch(e){
-             if(!text.trim())throw e
+             if(!text.trim()||e instanceof ReferenceError)throw e
              pageNotes.push('La lecture optique a échoué. Le texte du PDF a été conservé.')
            }finally{canvas.width=canvas.height=1}
          }
@@ -407,13 +408,13 @@ export async function readFiles(files,progress,force,vaccine=false){
           let recognized=await scan(c,trimmed?null:img)
           // A second independent raster size can recover a character or
           // column lost at the first scale. Compare results, don't overwrite.
-          if(trimmed&&needsOpticalRead(recognized.text)){
+          if(trimmed&&needs(recognized.text)){
             const alt=document.createElement('canvas'),ratio=Math.min(2,2400/Math.max(img.width,height))
             alt.width=Math.round(img.width*ratio);alt.height=Math.round(height*ratio)
             try{
               const ctx=alt.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,alt.width,alt.height);ctx.imageSmoothingQuality='high'
               ctx.drawImage(img,0,top,img.width,height,0,0,alt.width,alt.height)
-              const second=await scan(alt),mixed=combinePageReadings(recognized.text,second.text)
+              const second=await scan(alt),mixed=combine(recognized.text,second.text)
               recognized={...recognized,text:mixed.text,notes:[...recognized.notes,...mixed.notes],issues:[...recognized.issues,...second.issues,...(mixed.issues||[])],agreements:[...(recognized.agreements||[]),...(second.agreements||[]),...(mixed.agreements||[])]}
             }finally{alt.width=alt.height=1}
           }
